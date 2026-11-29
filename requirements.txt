@@ -13,3 +13,4 @@ matplotlib>=3.6.0
 segment-anything                 # SAM 1
 # SAM 2.1:  pip install git+https://github.com/facebookresearch/sam2.git   (weights: sam2.1_hiera_*.pt)
 transformers                     # SAM 3 (Sam3Model/Sam3Processor): use a recent release; min version not verified. Gated weights -> `hf auth login`
+segmentation-models-pytorch==0.4.0  # only for scripts/eval_ign.py (IGN's published FLAIR-HUB models; IGN pins this version); pulls timm

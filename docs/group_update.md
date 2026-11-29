@@ -1,8 +1,8 @@
 # Project status: SAM on FLAIR, and teaching SAM 3 to use near-infrared
 
-Group 7 · SRP 2025/26 · Few-Shot Learning for Biodiversity Assessment · status of 28 October 2026
+Group 7 · SRP 2025/26 · Few-Shot Learning for Biodiversity Assessment · status of 19 November 2026
 
-This document explains everything we did in this phase, what we are doing now and what comes next, in plain language. Numbers marked **preliminary** come from a small test subset and will be redone on the full data. A glossary of terms is at the end.
+This document explains everything we did in this phase, what we are doing now and what comes next, in plain language. Numbers marked **preliminary** come from a small test subset and will be redone on the full data. Section 9 describes what we added in November and has no results yet. A glossary of terms is at the end.
 
 ## In one page
 
@@ -19,7 +19,9 @@ This document explains everything we did in this phase, what we are doing now an
 
 **Longer training is done.** Training three times longer (12,000 instead of 4,000 steps) improved both models by about 0.016 (RGB 0.622, RGB + NIR 0.631) and left the NIR gain unchanged.
 
-**What comes next.** Redo the few-shot comparison on the real data including SAM 1; test whether the NIR model survives a change of camera; and, as soon as we have access, move to the EU drone data.
+**New in November (implemented and tested, no results yet).** (1) A second way to give SAM 3 the NIR band, inspired by the VegSAM paper: SAM sees only the colour image, and a small add-on turns the vegetation index (NDVI) into hints inside SAM's image encoder. (2) Training that focuses on the classes we care about for biodiversity (water, forests, brushwood, grassland). (3) A check whether the flight season could disturb a NIR-based model: **on our 37 regions the flight date explains almost none of the NDVI differences**, but three test regions were flown later in autumn than any training region. A first short batch is starting on the cluster; results are expected in the next days (section 9).
+
+**What comes next.** Compare the new NIR route with the old one; redo the few-shot comparison on the real data including SAM 1; test whether the NIR model survives a change of camera; and, as soon as we have access, move to the EU drone data.
 
 ## 1. Where we started this phase
 
@@ -185,7 +187,7 @@ We tested the trained RGB + NIR models on 1,000 test images in three ways: with 
 - **That part is trees.** With NIR flattened, **coniferous drops by 0.21 and deciduous by 0.23**, while every other class changes by less than 0.03. With NIR from another image, several other classes (roads, bare soil, water, plowed land, lawns) also lose about 0.04–0.05: the model uses NIR lightly for those too.
 - One caveat: flattened or swapped NIR is something the model never saw in training, which exaggerates the drops. But the effect is concentrated on exactly the tree classes and identical across seeds, so the reliance is real.
 
-**Why this matters for the drones.** The tree classes now depend on what NIR looks like. A drone camera measures NIR with a different brightness and calibration than FLAIR's aircraft camera. If the values shift, the trees could be misclassified. A model trained only on RGB does not have this weakness. We plan to test exactly this (see section 9).
+**Why this matters for the drones.** The tree classes now depend on what NIR looks like. A drone camera measures NIR with a different brightness and calibration than FLAIR's aircraft camera. If the values shift, the trees could be misclassified. A model trained only on RGB does not have this weakness. We plan to test exactly this (see section 10).
 
 The training loss was still slowly falling in the middle of training (from about 0.78 at the start to 0.47 at mid-training and 0.42 at the end), which is why we are now training longer.
 
@@ -206,7 +208,7 @@ Rules built into the code that protect the results:
 - **Everything resumes after an interruption:** re-running the same command continues where it stopped.
 - There are automatic tests for all of this that need no data and no GPU, including a full test run of both scripts on synthetic images.
 
-**The GPU server is shared with other students.** None of its 8 GPUs (16 GB each) is ever completely free. So the training script measures how much memory a run needs (about 6 GB with 1 image at a time, 9 GB with 2), and a small queue starts each run only on a GPU that has enough free memory at that moment, with a safety margin. If another student's job takes the memory and ours crashes, it goes back in the queue and continues from its last save (saved every 10 minutes). We never touch other people's jobs, and we can cap how many GPUs we use at once (currently 2).
+**The GPU server is shared with other students.** None of its 8 GPUs (16 GB each) is ever completely free. So the training script measures how much memory a run needs (about 6 GB with 1 image at a time, 9 GB with 2), and a small queue starts each run only on a GPU that has enough free memory at that moment, with a safety margin. If another student's job takes the memory and ours crashes, it goes back in the queue and continues from its last save (saved every 10 minutes). We never touch other people's jobs, and we can cap how many GPUs we use at once (2 for the first batches; more for the November batches, as many as are free).
 
 **Data on the server.** We downloaded about 100 GB of FLAIR-HUB from Hugging Face: only the colour + NIR images and the labels, for all 16 official test regions and 21 training regions. (The full dataset with all satellite data would be about 750 GB.)
 
@@ -227,8 +229,69 @@ We trained the same RGB and RGB + NIR models **three times longer** (12,000 step
 - **The NIR gain does not change.** That makes it a solid result: it was not caused by too little training.
 - Per class, the picture stays the same: coniferous forest +0.057, deciduous +0.021, grassland +0.017. Seven of twelve classes gain significantly. The small loss on lawns and gardens seen in the shorter runs **disappeared**; the only remaining significant loss is buildings (−0.003, negligible).
 
-## 9. Next steps
+## 9. Experiment 4 (November): a second way to use NIR, focused training, and the season check
 
+**Status: implemented and tested; the first short batch is starting on the cluster. There are no results from this section yet.** Every number below that is a *result* comes from earlier runs or from the dataset files; nothing about the new arms is measured yet.
+
+### Why we did this
+
+Two questions were left open after Experiment 3, and one worry:
+
+1. **Is giving NIR to SAM as a fourth image channel the best way?** The VegSAM paper (CVPR Workshops 2026) does it differently for trees: SAM sees only the ordinary colour image, and a small add-on network takes the vegetation index NDVI and **adds hints inside every block of SAM's image encoder**. We built this idea and can now compare both ways.
+2. **Can we make training care more about what matters for biodiversity?** Water, forests and vegetation matter more to us than buildings and roads.
+3. **The worry: seasons.** NDVI depends on how green the plants are on the day of the flight. If a NIR-based model depends on exact greenness, a different season or a different camera could confuse it.
+
+### How the new NIR route works (the NDVI adapter)
+
+- **NDVI** = (NIR − red) / (NIR + red): high for healthy green plants, near zero for bare soil, low for water. It is a ratio, so a uniformly darker image mostly cancels out. (Our NDVI is only an approximation: the images are stored as 8-bit brightness values, not calibrated measurements.)
+- The **adapter** cuts the NDVI image into the same 14 × 14 pixel tiles SAM uses, and for each of SAM's 32 encoder blocks a small network produces a correction that is **added to that block's output**. It has about 2.4 million trainable parameters.
+- **It starts as a perfect no-op.** Its last layer begins at exactly zero, so before training the model equals the original SAM 3. We checked this on the real SAM 3: the outputs are identical (difference 0.0). Training decides how much to use it.
+- We took only the adapter idea from VegSAM, not the rest of its design (its tree-specific decoder, input size and settings), so we call it **"VegSAM-style"**.
+
+### The four ways to give SAM the NIR band
+
+| Name | SAM's input layer sees | NIR is used via | What it tells us |
+|---|---|---|---|
+| `rgb` | red, green, blue | not at all | the reference |
+| `rgbi` | red, green, blue, NIR | the extra channel (Experiment 3) | does NIR as a channel help? |
+| `rgb_ndvi` | **red, green, blue only** | **only the adapter** (the VegSAM way) | does NIR help when it never touches SAM's input layer? |
+| `rgbi_ndvi` | red, green, blue, NIR | channel and adapter | does the adapter add anything on top? |
+
+The first batches run `rgb`, `rgbi` and `rgb_ndvi`. Comparisons (same images, same seeds, same statistics as before): `rgbi` vs `rgb` (the old question), `rgb_ndvi` vs `rgb` (NIR only through the adapter), and `rgb_ndvi` vs `rgbi` (which route is better).
+
+### Focused training
+
+Instead of showing all 37,900 training images equally often, we show images rich in the **priority classes** more often: water, coniferous, deciduous, brushwood and grassland. Each image gets a weight (a small base plus the share of its pixels in those classes). On our real training data the average share of priority pixels per image goes from **55 % to 77 %**. Important rules: **the test set is not changed** (complete official set, or a fixed random sample of it), all 12 classes stay in the task, and every model in a batch gets the same focused training, so the comparison stays fair. The five priority classes are a proposal; **the group has not confirmed them**. Because the training data is different, **the numbers cannot be compared with Experiment 3**; we also report the score over the priority classes separately.
+
+### What the dataset says about seasons (checked on our real split)
+
+FLAIR-HUB records the date of every flight. We looked at all 21 training and 16 test regions:
+
+- **All flights are between early May and mid October.** There is no winter (leaf-off) data at all.
+- Training regions: flown on average in mid August; test regions: late July. **Three test regions were flown later in autumn than any training region** (flights in late September to mid October), and one test region is from 2022, a year no training region has.
+- The NDVI of a class differs a lot from region to region (for deciduous forest from 0.13 to 0.42), **but the flight date explains almost none of it** (correlation between 0.1 and 0.27, not distinguishable from zero). Year, camera processing and region are mixed in and cannot be separated with this data.
+- **The ordering of classes is the same everywhere:** deciduous forest has a higher NDVI than grassland in all 37 regions (by 0.11 to 0.35). The adapter can rely on this contrast.
+
+So seasonality is not an obvious reason for the new route to fail. The remaining risk is the three late test regions, and the report now shows results **per test region**, with the flight date, so we can see directly whether NIR-based models do worse there.
+
+### The experiments and how to read them
+
+| | Fast batch | Long batch |
+|---|---|---|
+| Purpose | first look for the supervisor meeting | the real measurement |
+| Models | `rgb`, `rgbi`, `rgb_ndvi` | same |
+| Repetitions (seeds) | 1 | 3 |
+| Training | 2,000 steps | 12,000 steps |
+| Test images | fixed random 2,000 of the 50,700 | same |
+| Time | about 6–7 hours if three GPUs are free (estimate) | about a day per run (estimate) |
+
+- **Only compare models inside one batch.** The fast batch is shorter, focused, and tested on 2,000 images, so it **must not be compared with Experiment 3** (it only shares the train/test split).
+- **One seed is a weak basis.** From Experiment 3 we know repeated runs differ by 0.002–0.003 mIoU (RGB). A difference below about **0.005** in the fast batch should not be called real. The long batch with three seeds settles it.
+- If `rgb_ndvi` does *not* beat `rgb`, the first suspect is that the adapter's learning rate was set once and never tuned, not that the idea fails.
+
+## 10. Next steps
+
+0. **Finish Experiment 4:** read the fast batch (does the VegSAM-style route help? which route is better? per-region differences, especially the three late test regions), then run the long batch with three seeds and confirm or change the priority classes with the group.
 1. **Redo the few-shot comparison (Experiments 1 and 2) on the real data, with SAM 1.** The current few-shot numbers come from a 250-image subset on a laptop. The full data is now on the server. This is the biggest weakness in what we can show today.
 2. **Test robustness to a different NIR camera.** Train with random brightness and contrast changes on the NIR band only, so the model learns NIR patterns rather than exact values. Then test with NIR deliberately scaled up and down by about 20%, to see whether trees survive a change of camera. This directly tests whether our model can transfer to the drones.
 3. **Compare with published FLAIR-HUB baselines** on the same official split, so we can say whether 0.63 mIoU is good. (We must check those numbers in the FLAIR-HUB paper first.)
@@ -236,13 +299,15 @@ We trained the same RGB and RGB + NIR models **three times longer** (12,000 step
 5. **Get access to the EU drone data.** This is still our biggest risk for the final phase. Any help here would make a big difference.
 6. Smaller to-dos: check the HRNet recap number (0.580 vs 0.5134); save the code to git.
 
-## 10. What to be careful about when presenting
+## 11. What to be careful about when presenting
 
 - The **few-shot numbers are preliminary** (300 episodes, small subset, SAM 1 missing).
 - The few-shot comparison is "each model with its best available prompting method", not identical prompting.
 - The **trained model is not few-shot**: it learned from 37,900 labelled images. It answers a different question (does NIR help once SAM 3 is trained), and is the starting point for adapting to the drones with few labels.
 - The two example images are illustrations. The **evidence is the aggregate**: +0.0095 with its confidence interval, and the per-class table.
 - The NIR diagnostic uses inputs the model never saw, so the size of the drops is exaggerated; the pattern (trees) is the finding.
+- **Experiment 4 has no results yet.** Do not quote numbers for the NDVI-adapter arms until the batch is read; fast-batch numbers (1 seed, short training, focused data, 2,000 test images) are not comparable with Experiment 3.
+- The season statements are descriptive: no winter data, and the flight date alone does not explain the NDVI differences. Do not say "season does not matter"; say "we found no clear date effect, and three late test regions will show whether it matters for the model".
 
 ## Glossary
 
@@ -260,9 +325,15 @@ We trained the same RGB and RGB + NIR models **three times longer** (12,000 step
 
 **NIR (near-infrared):** light just beyond red, invisible to us. Healthy leaves reflect it very strongly.
 
-**NDVI:** (NIR − red) / (NIR + red). A standard index of how green and healthy vegetation is.
+**NDVI:** (NIR − red) / (NIR + red). A standard index of how green and healthy vegetation is (high for healthy plants, near zero for bare soil, low for water).
 
 **Domain / region:** one area of France photographed at one date. Testing on unseen domains means testing on places and dates the model never saw.
+
+**Adapter:** a small add-on network attached to a large frozen model, here injecting NDVI into every block of SAM's image encoder. "VegSAM-style" means we copied only this idea from the VegSAM paper.
+
+**Priority classes / focused training:** classes we care most about (water, forests, brushwood, grassland); training images rich in them are shown more often. The test set is unchanged.
+
+**Pseudo-NDVI:** NDVI computed from 8-bit image brightness instead of calibrated reflectance; fine as a relative signal inside an image, not comparable as an absolute value between flights.
 
 **Seed:** the random starting point of a training run. Repeating with several seeds shows whether a result is stable or luck.
 
@@ -274,6 +345,6 @@ We trained the same RGB and RGB + NIR models **three times longer** (12,000 step
 
 - Kirillov et al., Segment Anything, ICCV 2023. Ravi et al., SAM 2, arXiv:2408.00714, 2024. Carion et al., SAM 3: Segment Anything with Concepts, arXiv:2511.16719, 2025.
 - Tsai, Lin & Wang, Few-Shot Semantic Segmentation Meets SAM3, arXiv:2604.05433, 2026. Zhang et al., PerSAM, arXiv:2305.03048, 2023.
-- Hu et al., LoRA, ICLR 2022. Wu, Li & Hong, VegSAM, CVPR Workshops 2026.
+- Hu et al., LoRA, ICLR 2022. Wu, Li & Hong, VegSAM: Vegetation-aware Adapter for Segment Anything Model in Urban Tree Segmentation, CVPR Workshops 2026.
 - IGN, FLAIR #1 (arXiv:2211.12979) and FLAIR-HUB (github.com/IGNF/FLAIR-HUB); data under Etalab Open Licence 2.0.
 - All result numbers in this document come from our own runs (result files in the repository).

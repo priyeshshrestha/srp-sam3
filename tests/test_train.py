@@ -147,6 +147,36 @@ def test_rgb_ndvi_reads_nir_only_through_the_adapter():
     assert not torch.equal(veg(x, idx)[0], plain(x[:, :3], idx)[0])
 
 
+def test_rgb_ngrdi_control_adapter_sees_no_nir():
+    """The control arm: same adapter, visible-only index (G-R)/(G+R); a no-op at init; NIR can never matter."""
+    from train.data import ADAPTER_INDEX, CHANNELS, PATCH_CHANNELS, adapter_index
+    from train.sam3_rgbi import TinySeg, ngrdi_from_normalised
+    assert CHANNELS["rgb_ngrdi"] == PATCH_CHANNELS["rgb_ngrdi"] == 3
+    assert adapter_index("rgb_ngrdi") == "ngrdi" and adapter_index("rgb_ndvi") == "ndvi" and adapter_index("rgbi") is None
+    assert set(ADAPTER_INDEX) == {"rgb_ndvi", "rgbi_ndvi", "rgb_ngrdi"}
+    raw = torch.tensor([0.25, 0.75, 0.1]).view(1, 3, 1, 1)            # R, G, B in [0, 1]
+    assert abs(float(ngrdi_from_normalised(raw * 2 - 1)) - (0.75 - 0.25) / (0.75 + 0.25)) < 1e-3
+    torch.manual_seed(0)
+    plain, ctrl = TinySeg(3), TinySeg(3, adapter="ngrdi")
+    ctrl.load_state_dict({**plain.state_dict(), **{k: v for k, v in ctrl.state_dict().items() if k.startswith("ndvi")}})
+    x = torch.rand(1, 3, 64, 64) * 2 - 1
+    idx = torch.tensor([[2, 6]])
+    assert torch.equal(plain(x, idx), ctrl(x, idx)), "zero-initialised control adapter must be a no-op"
+    with torch.no_grad():
+        ctrl.ndvi_conv.weight.normal_()
+    out = ctrl(x, idx)
+    assert not torch.equal(out, plain(x, idx)), "after training the visible index matters"
+    x4 = torch.cat([x, torch.rand(1, 1, 64, 64)], 1)                  # even if a 4th band were passed, it is unused
+    assert torch.equal(ctrl(x4, idx), out)
+    ndvi = TinySeg(3, adapter="ndvi", input_channels=4)
+    assert ndvi.adapter_index == "ndvi" and TinySeg(4, ndvi=True).adapter_index == "ndvi"   # old call style still works
+    try:
+        TinySeg(3, adapter="evi")
+        raise AssertionError("unknown index must be refused")
+    except ValueError:
+        pass
+
+
 def test_focus_weights_and_schedule():
     from train.data import focus_hash, focus_weights, sample_prompts
     counts = {"a": {1: 900, 6: 100}, "b": {6: 800, 7: 200}, "c": {1: 1000}}
@@ -330,6 +360,26 @@ def test_per_domain_table():
     lines, res = [], {}
     _per_domain(lines, res, "k", base[:5], arm[:5], rels[:5], {}, "A", "B", [], 50)
     assert "ci95" not in res["k_by_domain"][0]                    # fewer than 10 images: no CI
+
+
+def test_radiometry_campaign_effect_and_distance():
+    """A domain-wide brightness offset shows up as a between/within ratio >> 1 and as a radiometric distance."""
+    from scripts.radiometry_check import class_band_means, radiometric_distance, summarise
+    rng = np.random.default_rng(0)
+    y = np.zeros((20, 20), dtype=np.int64)
+    y[:10] = 3                                                     # impervious: top half; class 7: none
+    x = np.zeros((4, 20, 20), dtype=np.uint8)
+    x[:, :10] = 100
+    assert class_band_means(x, y, [3, 7], min_px=100) == {3: [100.0, 100.0, 100.0, 100.0]}
+    per_patch = {}
+    for d, offset in (("D001_2020", 0), ("D002_2020", 40), ("D003_2020", 80), ("T001_2021", 160)):
+        per_patch[d] = [{3: list(100 + offset + rng.normal(0, 2, 4))} for _ in range(5)]
+    s = summarise(per_patch)
+    assert min(s[3]["ratio"]) > 5, s[3]["ratio"]                  # campaigns differ far more than patches do
+    near = radiometric_distance(s, ["D001_2020", "D002_2020", "D003_2020"], "D002_2020")
+    far = radiometric_distance(s, ["D001_2020", "D002_2020", "D003_2020"], "T001_2021")
+    assert near < 0.2 < far, (near, far)
+    assert radiometric_distance(s, ["D001_2020"], "D999_2020") is None
 
 
 if __name__ == "__main__":

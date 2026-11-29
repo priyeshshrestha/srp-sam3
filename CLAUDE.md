@@ -26,6 +26,11 @@ python scripts/season_check.py --split $T/split.json --fetch_to ~/flair_mtd --ou
 MAX_GPUS=2 bash run_train.sh     # cap: at most 2 of our runs at once, on the most-free GPUs (live: echo n > <T>/max_gpus)
 # arms + data focus:  ARMS="rgb rgb_ndvi rgbi rgbi_ndvi" PRIORITY="5 6 7 8 10" STEPS=2000 TEST_LIMIT=2000 OUT=./outputs/fast bash run_train.sh
 python tests/test_train.py; python tests/test_gpu_queue.py; python tests/test_run_train_sh.py
+# reference: IGN's published FLAIR-HUB models (Swin-B UPerNet, RGB and NIR-R-G) on OUR test images and 12 classes
+python scripts/eval_ign.py --model irg|rgb --root $FLAIR_DATA_DIR --split $T/split.json --band_order rgb --limit 2000 --out $T/ign/irg
+python scripts/compare_ign.py --model "SAM3 RGB=$T/runs/rgb_s0" --model "IGN RGB=$T/ign/rgb" ... --pair "IGN RGB:SAM3 RGB" --out $T/ign/comparison
+python tests/test_ign.py
+python scripts/radiometry_check.py --split $T/split.json --root $FLAIR_DATA_DIR --band_order rgb --out $T/radiometry --dates $T/season/patch_dates.json --runs $T/runs/rgb_s0 $T/runs/rgbi_s0   # campaign colour differences per class/domain (CPU) vs per-domain results
 ```
 
 Tests are plain asserts in `__main__`, not pytest. Run scripts from the repo root. **Keep the tests
@@ -61,7 +66,7 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 - **NDVI-adapter arms** (an adapter added after every ViT block, zero-initialised = exact no-op at step 0, verified on
   the real weights): **`rgb_ndvi` = VegSAM-style: the ViT sees RGB only, NIR enters ONLY through the adapter**;
   `rgbi_ndvi` = raw NIR channel AND the adapter. With `rgb` and `rgbi` this is a 2x2 (NIR as channel yes/no x adapter
-  yes/no). Only the NDVI adapter is taken from VegSAM (not its resizing modulator, tree token or decoder). **`PRIORITY` focuses only the TRAINING data** (patch weights from `scripts/make_focus.py`; the test
+  yes/no). Only the NDVI adapter is taken from VegSAM (not its resizing modulator, tree token or decoder). **`rgb_ngrdi` = control** for `rgb_ndvi`: the SAME adapter (same init via seed+1, same x5 lr) fed NGRDI = (G-R)/(G+R), a visible-only index (no NIR); `rgb_ndvi - rgb_ngrdi` = what the NIR information adds beyond the adapter's capacity (verified on the real weights: no-op at step 0, identical LoRA/adapter init, NDVI path unchanged, max diff 0.0). Checkpoint keys stay `ndvi_adapter.*` for every index. **`PRIORITY` focuses only the TRAINING data** (patch weights from `scripts/make_focus.py`; the test
   set stays the complete official one); the focus sha is part of each run's settings, so focused and unfocused runs
   are never mixed. Report both mIoU(12 classes) and mIoU(priority classes).
 - **The cluster GPUs are shared with other students.** Never assume a free GPU; `scripts/gpu_queue.py` starts
@@ -89,7 +94,9 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 | `run_train.sh` | Training experiment: preflight, memory probe, GPU queue, train + eval per run, report |
 | `train/sam3_rgbi.py` | SAM 3 with widened (zero-init NIR) patch embedding, LoRA, semantic head; `TinySeg` stand-in |
 | `train/data.py`, `train/metrics.py` | RGBI loading, held-out-domain split, paired training schedule; mIoU, paired bootstrap |
-| `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season) |
+| `scripts/eval_ign.py`, `compare_ign.py` | IGN's published Swin-B UPerNet models (`IGNF/FLAIR-HUB_LC-A_{RGB,IR}_swinbase-upernet`, etalab-2.0) as a reference on our test subset; argmax restricted to our 12 classes; strict weight loading; output identical to IGN's own code (diff 0.0); `compare_ign.py` = paired bootstrap vs our runs |
+| `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
+| `docs/model_explained.md`, `docs/model_figures.py` | In-depth model explainer (layers, LoRA, NIR conv, semantic head, why 16 M, how updates work) + its diagrams; PDF via `docs/md_to_pdf.py` (`{full}` after an image = full width) |
 | `presentation/build_deck.py` | Builds the final deck (template of the previous presentation) **only from real runs**; `render_keynote.sh` exports .key/.pdf/PNGs |
 | `datasets/flair.py`, `ecological/` | Legacy composite/NDVI/Shannon code. Only `_read_tif`, `mask_path_for`, `domain_of`, `FLAIR_CLASSES` are used. |
 
@@ -118,7 +125,7 @@ Two releases are supported and both are read into **FLAIR #1 class ids (1-19)** 
 
 - SAM 3 through Hugging Face `transformers` (`Sam3Model`, `Sam3Processor`) runs on Python 3.11 (verified on a
   Mac/MPS; the cluster has transformers 5.18.0, the same version, torch 2.5.1+cu121, driver CUDA 12.2).
-  SAM 3 has **840.6 M** parameters (vision 454 M, text 353.5 M). The only 3-channel layer is the patch
+  SAM 3 has **840.4 M** parameters (840,376,374, recounted 2026-11-24 with no shared weights; older docs say 840.6 M) (vision 454 M, text 353.5 M). The only 3-channel layer is the patch
   embedding (Conv2d 3->1024, 14x14, no bias). `Sam3VisionModel` refuses HF gradient checkpointing; `train/`
   wraps layers itself. Its built-in `semantic_seg` head (one map per prompt, 288x288) is what we train.
 - Cluster: 8x RTX A4000 16 GB, **shared** (other students' jobs use 1-13 GB per card at any time). The native

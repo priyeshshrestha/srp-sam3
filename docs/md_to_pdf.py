@@ -49,13 +49,13 @@ def inline(t):
     return t
 
 
-def table(lines):
+def table(lines, width=WIDTH):
     rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in lines]
     rows = [r for r in rows if not all(re.fullmatch(r":?-{2,}:?", c) for c in r)]
     n = len(rows[0])
     data = [[Paragraph(inline(c), CELLH if i == 0 else CELL) for c in r] for i, r in enumerate(rows)]
-    first = 0.34 if n > 2 else 0.3
-    widths = [WIDTH * first] + [WIDTH * (1 - first) / (n - 1)] * (n - 1)
+    first = 0.17 if n >= 7 else (0.34 if n > 2 else 0.3)     # wide tables: give the data columns the room
+    widths = [width * first] + [width * (1 - first) / (n - 1)] * (n - 1)
     t = Table(data, colWidths=widths, repeatRows=1)
     t.setStyle(TableStyle([
         ("BACKGROUND", (0, 0), (-1, 0), ROWBG), ("LINEBELOW", (0, 0), (-1, -1), 0.4, RULE),
@@ -64,12 +64,13 @@ def table(lines):
     return [t, Spacer(1, 8)]
 
 
-def image(caption, path):
+def image(caption, path, full=False):
+    """full=True (a trailing `{full}` after the image link) forces full text width for tall figures."""
     p = os.path.join(REPO, path)
     if not os.path.exists(p):
         return [Paragraph(f"[missing figure: {path}]", CAP)]
     w, h = PILImage.open(p).size
-    width = WIDTH if w / h > 1.6 else WIDTH * 0.72
+    width = WIDTH if (full or w / h > 1.6) else WIDTH * 0.72
     return [KeepTogether([Image(p, width=width, height=width * h / w), Paragraph(inline(caption), CAP)])]
 
 
@@ -109,16 +110,45 @@ def build(src, out, label="project status"):
         elif re.match(r"!\[(.*)\]\((.+)\)", l):
             flush()
             m = re.match(r"!\[(.*)\]\((.+)\)", l)
-            story += image(m.group(1), m.group(2))
+            story += image(m.group(1), m.group(2), full=l.rstrip().endswith("{full}"))
         elif re.match(r"^(- |\d+\. )", l):
             flush()
             numbered = bool(re.match(r"^\d+\. ", l))
             items = []
+            nested = re.compile(r"^\s*(- |\d+\. |\|)")             # sub-item or table line
             while i < len(lines) and re.match(r"^(- |\d+\. )", lines[i]):
                 text = re.sub(r"^(- |\d+\. )", "", lines[i]); i += 1
-                while i < len(lines) and lines[i].startswith("   ") and lines[i].strip():
+                while i < len(lines) and lines[i].startswith("   ") and lines[i].strip() and not nested.match(lines[i]):
                     text += " " + lines[i].strip(); i += 1
-                items.append(ListItem(Paragraph(inline(text), BODY), leftIndent=14))
+                flows = [Paragraph(inline(text), BODY)]
+                # content indented under the item (optionally after blank lines): sub-bullets, tables, paragraphs
+                while i < len(lines):
+                    j = i
+                    while j < len(lines) and not lines[j].strip():
+                        j += 1
+                    if j >= len(lines) or not re.match(r"^ {2,}\S", lines[j]):
+                        break
+                    i = j
+                    st = lines[i].strip()
+                    if re.match(r"^(- |\d+\. )", st):
+                        sub_num, sub = bool(re.match(r"^\d+\. ", st)), []
+                        while i < len(lines) and re.match(r"^ {2,}(- |\d+\. )", lines[i]):
+                            sub.append(ListItem(Paragraph(inline(re.sub(r"^\s*(- |\d+\. )", "", lines[i])), BODY),
+                                                leftIndent=12)); i += 1
+                        flows.append(ListFlowable(sub, bulletType="1" if sub_num else "bullet",
+                                                  start="1" if sub_num else None, bulletFontName="HN",
+                                                  bulletFontSize=9 if sub_num else 6, leftIndent=12, bulletColor=GREY))
+                    elif st.startswith("|"):
+                        block = []
+                        while i < len(lines) and lines[i].strip().startswith("|"):
+                            block.append(lines[i].strip()); i += 1
+                        flows += table(block, WIDTH - 16)
+                    else:
+                        chunk = []
+                        while i < len(lines) and re.match(r"^ {2,}\S", lines[i]) and not nested.match(lines[i]):
+                            chunk.append(lines[i].strip()); i += 1
+                        flows.append(Paragraph(inline(" ".join(chunk)), BODY))
+                items.append(ListItem(flows, leftIndent=14))
             story.append(ListFlowable(items, bulletType="1" if numbered else "bullet", start="1" if numbered else None,
                                       bulletFontName="HN", bulletFontSize=9.5 if numbered else 7, leftIndent=14,
                                       bulletColor=GREY))

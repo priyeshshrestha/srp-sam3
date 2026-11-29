@@ -26,12 +26,21 @@ from train.sam3_rgbi import CLASSES
 # CHANNELS: bands in the INPUT tensor. PATCH_CHANNELS: channels of the model's first (patch-embedding) layer.
 # rgb_ndvi (VegSAM-style) reads all 4 bands but the ViT sees only R,G,B; NIR reaches the model ONLY through
 # the NDVI adapter. rgbi_ndvi = raw NIR channel AND the adapter.
-CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 4}
-PATCH_CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 3}
+# rgb_ngrdi = CONTROL for rgb_ndvi: the same adapter (same init, same learning rate), fed a visible-only index
+# NGRDI = (G - R) / (G + R) instead of NDVI, so it carries no NIR. rgb_ndvi - rgb_ngrdi isolates the NIR information
+# from the adapter's extra capacity. It needs only R, G, B.
+CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 4, "rgb_ngrdi": 3}
+PATCH_CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 3, "rgb_ngrdi": 3}
+ADAPTER_INDEX = {"rgb_ndvi": "ndvi", "rgbi_ndvi": "ndvi", "rgb_ngrdi": "ngrdi"}      # arm -> index fed to the adapter
 
 
 def uses_ndvi(channels: str) -> bool:
     return channels.endswith("_ndvi")
+
+
+def adapter_index(channels: str):
+    """The vegetation index the arm's adapter is fed ('ndvi' / 'ngrdi'), or None for arms without an adapter."""
+    return ADAPTER_INDEX.get(channels)
 
 
 

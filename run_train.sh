@@ -38,10 +38,12 @@
 #
 # Configuration (environment variables, all optional):
 #   FLAIR_DATA_DIR   dataset root (FLAIR #1 or FLAIR-HUB, 4+ bands)          [./data]
-#   ARMS             which models to train: rgb | rgbi | rgb_ndvi | rgbi_ndvi   [rgb rgbi]
+#   ARMS             which models to train: rgb | rgbi | rgb_ndvi | rgbi_ndvi | rgb_ngrdi   [rgb rgbi]
 #                      rgb_ndvi  = VegSAM-style: the ViT sees RGB only; NIR enters ONLY through an NDVI
 #                                  adapter added after every ViT block
 #                      rgbi_ndvi = raw NIR as a 4th channel AND the NDVI adapter
+#                      rgb_ngrdi = CONTROL for rgb_ndvi: the same adapter fed (G-R)/(G+R), a visible-only index
+#                                  (no NIR); rgb_ndvi - rgb_ngrdi = what the NIR information adds
 #   PRIORITY         FLAIR class ids to focus the TRAINING data on, e.g. "5 6 7 8 10" (water, coniferous,
 #                    deciduous, brushwood, herbaceous). Patches rich in them are drawn more often and those
 #                    classes are prompted first; test set unchanged; reports add the priority-class mIoU   [none]
@@ -280,6 +282,7 @@ TRAIN_ARGS=(--model "$MODEL" --steps "$STEPS" --lr "$LR" --prompts "$PROMPTS" --
 EFF=$((BATCH * ACCUM))
 MEM="$T/memory.json"
 PROBE_ARM=rgbi; case " $ARMS " in *" rgb_ndvi "*) PROBE_ARM=rgb_ndvi;; esac
+case " $ARMS " in *" rgb_ngrdi "*) [ "$PROBE_ARM" = rgbi ] && PROBE_ARM=rgb_ngrdi;; esac    # same adapter size
 case " $ARMS " in *" rgbi_ndvi "*) PROBE_ARM=rgbi_ndvi;; esac                     # probe the largest arm
 MEM_KEY="$MODEL p$PROMPTS r$LORA_RANK b$BATCH eff$EFF $PROBE_ARM"
 
@@ -342,7 +345,7 @@ EOF
 say "8. Training + evaluation (queued onto whichever GPU has room; logs in $T/logs/)"
 JOBS=()
 for s in $SEEDS; do for ch in $ARMS; do
-    case "$ch" in rgb|rgbi|rgb_ndvi|rgbi_ndvi) ;; *) die "unknown arm '$ch' in ARMS (use: rgb rgbi rgb_ndvi rgbi_ndvi)";; esac
+    case "$ch" in rgb|rgbi|rgb_ndvi|rgbi_ndvi|rgb_ngrdi) ;; *) die "unknown arm '$ch' in ARMS (use: rgb rgbi rgb_ndvi rgbi_ndvi rgb_ngrdi)";; esac
     JOBS+=("${ch}_s${s}")
 done; done
 [ "$ZERO_SHOT" = "1" ] && JOBS+=("zeroshot_rgb")

@@ -1,5 +1,57 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-28 — control arm `rgb_ngrdi` implemented (NDVI vs adapter capacity)
+
+- Same adapter as rgb_ndvi (same init, same x5 lr, RGB-only ViT), fed NGRDI = (G-R)/(G+R) instead of NDVI: no NIR.
+  `train/data.py` ADAPTER_INDEX / adapter_index(); `Sam3Semantic(adapter="ndvi"|"ngrdi")` (old `ndvi=True` still works);
+  report pairs delta_rgbngrdi_minus_rgb and delta_rgbndvi_minus_rgbngrdi. Real-weights checks: control == RGB at step 0
+  (0.0); LoRA init == rgb; adapter init == rgb_ndvi; rgb_ndvi output identical to the committed code (0.0, non-zero adapter).
+  Tests: 19 training, run_train.sh end-to-end with 5 arms, all others pass.
+- Deployment: run from a SEPARATE code copy on the cluster (~/srp_phase3_ctrl, OUT=./outputs/ctrl, split.json copied from
+  outputs/long) so the running long batch never reads changed files; combined report = train_report.py over the 9 long
+  runs + 3 ctrl runs (same split, same full test set, same data path -> paired).
+
+## 2026-11-27 — fast batch partial result + IGN reference models
+
+- Fast batch (1 seed, 2000 steps, TEST_LIMIT 2000, focus 5 6 7 8 10): queue died ~19 Nov 02:06 (no error; session ended),
+  `rgb_ndvi_s0` stopped at step 1440 (checkpoint 1427), must be resumed (in screen). Partial report rgb vs rgbi:
+  mIoU 0.5057 vs 0.5192, Δ +0.0135 [+0.0014, +0.0250]; priority +0.0098 [+0.0001, +0.0197]. **pervious_surface IoU
+  0.002 (RGB) / 0.098 (RGBI)** (0.545 in the 4k run) -> ~60 % of the Δ; without it Δ ≈ +0.006. Vineyard −0.094*.
+  Coniferous +0.046* (consistent with 4k +0.065). Cause of the pervious collapse unknown (2000 steps vs focus vs
+  'lawn'/'grass' prompts) -> confusion checked: SAM3 RGB predicts pervious on 0.01 % of pixels (true 5.4 %, IGN 5.8 %);
+  true pervious -> herbaceous 0.37 / bare soil 0.27 / impervious 0.22 => model learned to say "no" (focus suspected; the same
+  phrase gave 0.545 unfocused at 4k).
+- Fast NDVI adapter (rgb_ndvi_s0, resumed from step 1427): mIoU 0.5576 (prio 0.6016) vs RGB 0.5057 / RGBI 0.5192 / IGN IRG
+  0.6331 (prio 0.6212). Δ vs RGB +0.0519 [+0.0390, +0.0648], prio +0.0244 [+0.0138, +0.0353]; vs RGBI +0.0385, prio
+  +0.0146 (all CIs exclude 0). Pervious 0.358 = >half of the 12-class gain (one seed: not attributable). Open: NDVI or extra
+  capacity? Proposed control (not implemented): same adapter fed a visible-only index, e.g. (G-R)/(G+R).
+- Mistake 27 Nov: fast resume command lacked SEEDS="0" -> 6 extra fast runs (s1/s2) started, killed, moved to
+  outputs/fast/train/runs_extra_unfinished (unused). Always set SEEDS and MAX_GPUS explicitly.
+- **LONG BATCH STARTED 27 Nov ~22:00** (screen `long`): OUT=./outputs/long ARMS="rgb rgbi rgb_ndvi" SEEDS="0 1 2"
+  STEPS=12000 ZERO_SHOT=0 MAX_GPUS=3, no PRIORITY, full test set (50,700). Reuses the 6 finished 12k rgb/rgbi runs (data path
+  without focus unchanged since 2dfbc24 -> exactly paired; settings check passed). rgb_ndvi_s0/s1/s2 on GPUs 5/7/4 at
+  ~7.8/8.5-10.8/13.9 s/step -> ~26-46 h + eval. Next: IGN models on the full test set; decide visible-index control arm and
+  rgbi_ndvi. Write-up: docs/update_2026-11-27.md -> presentation/out/Group7_NIR_Update_2026-11-27.pdf.
+- **IGN reference** (`scripts/eval_ign.py`, `compare_ign.py`): IGN's own model cards: LC-A RGB Swin-B 64.05 vs LC-A IR
+  (bands [4,1,2] = NIR,R,G; blue dropped) 64.13 mIoU over 15 classes. Our rebuild loads strictly, output identical to
+  IGN's FLAIR_HUB_Model (max diff 0.0, both models); IGN builds the decoder with in_channels=1 (unused raw-input FPN
+  stage). Toy sanity (40 test patches, D044/D068): IRG 0.780, RGB 0.766; unrestricted argmax outside 1-12 on 0.06 %.
+  LPIS (any level) judged unsuitable: crop types, 77 % background, aerial-only LPIS-A 24.4 % mIoU at level 1.
+- `scripts/radiometry_check.py` (2026-11-27): measures whether campaigns differ radiometrically (per class and band,
+  between- vs within-domain sd; impervious = season-independent detector) and correlates each test domain's colour distance
+  from the train domains with per-domain mIoU / Δ. Toy check only so far (NIR ratio 1.1-1.5, RGB 0.7-0.9 on 10 toy domains;
+  not our split). Fix to consider if real: per-band photometric augmentation (paired rng). Not before the pervious question.
+
+## 2026-11-24 — model explainer written (`docs/model_explained.md`, PDF Group7_Model_Explained.pdf)
+
+- Measured on facebook/sam3: total **840,376,374** params (not 840.6 M; no shared weights). Trainable: rgb 16,304,641,
+  rgbi 16,505,345, rgb_ndvi 18,672,129 (rgbi_ndvi = rgbi + 2,367,488).
+- **Finding:** the pixel decoder's 3rd conv stage (`mask_decoder.pixel_decoder.conv_layers[2]` + `norms[2]`, 590,592 params)
+  never runs (3 FPN inputs -> 2 loop iterations; checked with hooks), so it is "trainable" but never updated. Harmless
+  (same in every arm); the parameters that actually change are 15.71 M (rgb) / 15.91 M (rgbi) / 18.08 M (rgb_ndvi).
+- Verified again: rgbi_ndvi at step 0 == rgb at step 0 (max diff 0.0). FPN neck (7.8 M) and position embedding are
+  frozen by choice (untested alternative).
+
 ## 2026-11-18 — VegSAM-style arm + data focus added (for the supervisor meeting at 12:00 on 19 Nov)
 
 - **New arms `rgb_ndvi` (VegSAM-style: RGB into the ViT, NIR only via the adapter) and `rgbi_ndvi` (raw NIR channel +

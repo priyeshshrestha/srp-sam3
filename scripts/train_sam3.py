@@ -22,7 +22,7 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
-from train.data import CHANNELS, PATCH_CHANNELS, TrainSchedule, load_focus, load_split, uses_ndvi  # noqa: E402
+from train.data import CHANNELS, PATCH_CHANNELS, TrainSchedule, adapter_index, load_focus, load_split  # noqa: E402
 from train.sam3_rgbi import CLASSES  # noqa: E402
 from train.sam3_rgbi import PATCH_EMBED, build, load_trainable, normalise, trainable_state  # noqa: E402
 
@@ -121,7 +121,7 @@ def main():
           + (f"  |  focus on classes {focus['priority']} (floor {focus['floor']})" if focus else ""))
 
     torch.manual_seed(a.seed)
-    net = build(a.model, PATCH_CHANNELS[a.channels], a.lora_rank, seed=a.seed, ndvi=uses_ndvi(a.channels),
+    net = build(a.model, PATCH_CHANNELS[a.channels], a.lora_rank, seed=a.seed, adapter=adapter_index(a.channels),
                 input_channels=CHANNELS[a.channels]).to(dev)
     net.enable_checkpointing()
     net.train()

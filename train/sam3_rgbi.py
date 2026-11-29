@@ -22,6 +22,9 @@ What changes in SAM 3
     (zero-initialised, so again an exact no-op at step 0) and ADDED to the output of every ViT block.
     rgb_ndvi (VegSAM-style): the ViT sees only R,G,B and NIR enters ONLY through the adapter. rgbi_ndvi keeps
     the raw NIR channel as well, so rgbi_ndvi vs rgbi isolates what the NDVI prior adds on top of raw NIR.
+  * Control arm `rgb_ngrdi`: the SAME adapter (same initialisation, same learning rate) fed NGRDI = (G - R) / (G + R),
+    a visible-only index with the same normalised-difference form, so it carries no NIR. rgb_ndvi - rgb_ngrdi
+    separates the NIR information from the adapter's extra capacity.
 
 `TinySeg` has the same interface and exists ONLY so run_train.sh can be tested without weights.
 """
@@ -95,6 +98,25 @@ def ndvi_from_normalised(images: torch.Tensor) -> torch.Tensor:
     return (nir - red) / (nir + red + 1e-4)
 
 
+def ngrdi_from_normalised(images: torch.Tensor) -> torch.Tensor:
+    """(B, >=3, H, W) SAM-normalised R,G,B(,...) -> (B, 1, H, W) NGRDI = (G - R) / (G + R) in [-1, 1] (no NIR)."""
+    x = images.float() * 0.5 + 0.5
+    red, green = x[:, 0:1], x[:, 1:2]
+    return (green - red) / (green + red + 1e-4)
+
+
+INDEX_FNS = {"ndvi": ndvi_from_normalised, "ngrdi": ngrdi_from_normalised}
+INDEX_MIN_CHANNELS = {"ndvi": 4, "ngrdi": 3}
+
+
+def resolve_adapter(ndvi: bool, adapter):
+    """adapter index name or None; `ndvi=True` (older call sites) means 'ndvi'."""
+    adapter = adapter or ("ndvi" if ndvi else None)
+    if adapter is not None and adapter not in INDEX_FNS:
+        raise ValueError(f"unknown adapter index {adapter!r} (use: {', '.join(INDEX_FNS)})")
+    return adapter
+
+
 class NdviAdapter(nn.Module):
     """VegSAM-style vegetation prior: P_i = MLP_shared(GELU(MLP_i(PatchEmbed(NDVI)))) for ViT block i.
     MLP_shared starts at zero, so the adapter is an exact no-op until trained."""
@@ -122,12 +144,13 @@ class Sam3Semantic(nn.Module):
 
     def __init__(self, in_channels: int = 3, lora_rank: int = 16, train_parts: bool = True,
                  model_id: str = SAM3_MODEL_ID, seed: int = 0, ndvi: bool = False,
-                 input_channels: int = None):
+                 input_channels: int = None, adapter: str = None):
         super().__init__()
         from transformers import Sam3Model, Sam3Processor
         input_channels = in_channels if input_channels is None else input_channels
-        if ndvi and input_channels < 4:
-            raise ValueError("the NDVI adapter needs the NIR band (input_channels >= 4)")
+        adapter = resolve_adapter(ndvi, adapter)
+        if adapter and input_channels < INDEX_MIN_CHANNELS[adapter]:
+            raise ValueError(f"the {adapter} adapter needs input_channels >= {INDEX_MIN_CHANNELS[adapter]}")
         if input_channels < in_channels:
             raise ValueError("input_channels must be >= in_channels")
         model = Sam3Model.from_pretrained(model_id)
@@ -166,10 +189,11 @@ class Sam3Semantic(nn.Module):
         self.in_channels = in_channels            # channels the ViT's patch embedding reads (the first ones)
         self.input_channels = input_channels      # bands in the input tensor (NDVI needs R and NIR)
         self.hidden = model.config.detr_encoder_config.hidden_size
-        self.ndvi_adapter = None
+        self.ndvi_adapter = None                  # name kept for every index: checkpoint keys stay 'ndvi_adapter.*'
+        self.adapter_index = adapter
         self._ndvi_tokens = None
         self._ckpt = False
-        if ndvi:
+        if adapter:
             torch.manual_seed(seed + 1)               # adapter init is independent of everything above
             self.ndvi_adapter = NdviAdapter(model.config.vision_config.backbone_config.hidden_size,
                                             len(model.vision_encoder.backbone.layers))
@@ -216,7 +240,7 @@ class Sam3Semantic(nn.Module):
         if images.shape[-1] != SAM3_SIZE or images.shape[-2] != SAM3_SIZE:
             images = F.interpolate(images, size=(SAM3_SIZE, SAM3_SIZE), mode="bilinear", align_corners=False)
         if self.ndvi_adapter is not None:
-            self._ndvi_tokens = self.ndvi_adapter.tokens(ndvi_from_normalised(images))
+            self._ndvi_tokens = self.ndvi_adapter.tokens(INDEX_FNS[self.adapter_index](images))
         vis = self.model.vision_encoder(images[:, :self.in_channels])
         return list(vis.fpn_hidden_states[:-1]), list(vis.fpn_position_encoding[:-1])
 
@@ -244,12 +268,13 @@ class Sam3Semantic(nn.Module):
 class TinySeg(nn.Module):
     """Pipeline stand-in (NOT a model to report): conv features + a learned embedding per class."""
 
-    def __init__(self, in_channels: int = 3, ndvi: bool = False, input_channels: int = None, **_):
+    def __init__(self, in_channels: int = 3, ndvi: bool = False, input_channels: int = None, adapter: str = None, **_):
         super().__init__()
         self.in_channels = in_channels
         self.input_channels = in_channels if input_channels is None else input_channels
+        self.adapter_index = resolve_adapter(ndvi, adapter)
         self.ndvi_conv = None
-        if ndvi:
+        if self.adapter_index:
             self.ndvi_conv = nn.Conv2d(1, 16, 3, padding=1)
             nn.init.zeros_(self.ndvi_conv.weight)
             nn.init.zeros_(self.ndvi_conv.bias)
@@ -268,7 +293,7 @@ class TinySeg(nn.Module):
     def encode(self, images):
         f = self.body(F.avg_pool2d(images[:, :self.in_channels], 4))              # (B, 16, h, w)
         if self.ndvi_conv is not None:
-            f = f + self.ndvi_conv(F.avg_pool2d(ndvi_from_normalised(images), 4))
+            f = f + self.ndvi_conv(F.avg_pool2d(INDEX_FNS[self.adapter_index](images), 4))
         return f
 
     def decode(self, f, class_idx):
@@ -276,13 +301,13 @@ class TinySeg(nn.Module):
 
 
 def build(model: str, in_channels: int, lora_rank: int = 16, seed: int = 0, ndvi: bool = False,
-          input_channels: int = None) -> nn.Module:
+          input_channels: int = None, adapter: str = None) -> nn.Module:
     if model == "sam3":
         return Sam3Semantic(in_channels=in_channels, lora_rank=lora_rank, seed=seed, ndvi=ndvi,
-                            input_channels=input_channels)
+                            input_channels=input_channels, adapter=adapter)
     if model == "tiny":
         torch.manual_seed(seed)
-        return TinySeg(in_channels=in_channels, ndvi=ndvi, input_channels=input_channels)
+        return TinySeg(in_channels=in_channels, ndvi=ndvi, input_channels=input_channels, adapter=adapter)
     raise ValueError(f"unknown model {model!r} (sam3 | tiny)")
 
 

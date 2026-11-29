@@ -134,7 +134,7 @@ def main():
 
     zs = [r for r in runs if r["meta"]["zero_shot"]]
     by = {ch: {r["meta"]["seed"]: r for r in runs if not r["meta"]["zero_shot"] and r["meta"]["channels"] == ch}
-          for ch in ("rgb", "rgbi", "rgbi_ndvi", "rgb_ndvi")}
+          for ch in ("rgb", "rgbi", "rgbi_ndvi", "rgb_ndvi", "rgb_ngrdi")}
     seeds = sorted(set(by["rgb"]) & set(by["rgbi"]))
     setup = training_setup(a.split, runs)
     prio = setup.get("focus_priority") or []            # classes the training focused on (empty = no focus)
@@ -161,6 +161,7 @@ def main():
         lines.append(f"| SAM 3 zero-shot ({r['meta']['channels']}) | none | - | {miou(r['conf'].sum(0)):.4f} | - |"
                      + (f" {miou_subset(r['conf'].sum(0), prio):.4f} |" if prio else ""))
     for ch, label in (("rgb", "RGB"), ("rgb_ndvi", "RGB + NDVI adapter (VegSAM-style, NIR only via adapter)"),
+                      ("rgb_ngrdi", "RGB + visible-index adapter (control: (G-R)/(G+R), no NIR)"),
                       ("rgbi", "RGB+NIR"), ("rgbi_ndvi", "RGB+NIR+NDVI adapter")):
         rs = [by[ch][s] for s in sorted(by[ch])]
         mean, sd, ms = cond_stats(rs)
@@ -197,8 +198,14 @@ def main():
                  ("rgb", "rgb_ndvi", "Does NIR through the NDVI adapter ALONE help? (VegSAM-style: RGB input, NIR only via the adapter; paired)",
                   "delta_rgbndvi_minus_rgb", "RGB", "RGB+NDVI adapter"),
                  ("rgbi", "rgb_ndvi", "NIR as an input channel vs NIR only through the NDVI adapter (paired)",
-                  "delta_rgbndvi_minus_rgbi", "RGB+NIR", "RGB+NDVI adapter")]
-        names = {"rgbi_ndvi": "RGB+NIR+NDVI adapter", "rgb_ndvi": "RGB + NDVI adapter (VegSAM-style)"}
+                  "delta_rgbndvi_minus_rgbi", "RGB+NIR", "RGB+NDVI adapter"),
+                 ("rgb", "rgb_ngrdi", "Control: does the adapter help with a VISIBLE-only index? ((G-R)/(G+R), no NIR; paired)",
+                  "delta_rgbngrdi_minus_rgb", "RGB", "RGB+visible-index adapter"),
+                 ("rgb_ngrdi", "rgb_ndvi", "Does the NIR information matter? NDVI vs a visible-only index through the SAME "
+                  "adapter (paired; positive = the gain comes from NIR, not from the adapter's capacity)",
+                  "delta_rgbndvi_minus_rgbngrdi", "RGB+visible-index adapter", "RGB+NDVI adapter")]
+        names = {"rgbi_ndvi": "RGB+NIR+NDVI adapter", "rgb_ndvi": "RGB + NDVI adapter (VegSAM-style)",
+                 "rgb_ngrdi": "RGB + visible-index adapter (control)"}
         for base, arm, title, key, lb, la in PAIRS:
             sp = sorted(set(by[base]) & set(by[arm]))
             if not sp:
