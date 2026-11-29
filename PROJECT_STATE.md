@@ -1,5 +1,33 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-29 — FINAL training results (4 arms x 3 seeds, 12k steps, full test set) + IGN on the full test set
+
+- Write-up: `docs/final_results.md` -> `presentation/out/Group7_Final_Results_NIR.pdf` (figures from `docs/final_figures.py`,
+  reading the report JSONs; copy in `deliverables/`). Report files (git-ignored): `outputs/cluster/final_report/`
+  (`summary.md/json` from train_report.py over 12 runs, `ign_comparison.md/json` from compare_ign.py).
+- mIoU (mean ± sd over seeds 0-2): RGB 0.6220 ± 0.0030; RGB+NIR channel 0.6314 ± 0.0003; NDVI adapter 0.6300 ± 0.0017;
+  visible-index control (NGRDI) 0.6218 ± 0.0020. Paired (3 seeds pooled, 50,700 images): RGBI − RGB +0.0095 [+0.0082,
+  +0.0108]; NDVI − RGB +0.0080 [+0.0067, +0.0093]; control − RGB −0.0002 [−0.0010, +0.0006] n.s.; **NDVI − control +0.0082
+  [+0.0069, +0.0094]** (the gain is the NIR information, not adapter capacity; positive in every seed); NDVI − RGBI −0.0015
+  [−0.0025, −0.0004]. Gains in vegetation: coniferous +0.057, deciduous +0.021, herbaceous +0.017 (RGBI). RGBI gains in
+  15/16 test regions (10 significant, none significantly negative); NDVI 12/16 (3 significantly negative: D015 = adapter
+  effect, control loses too; D022; D085). D085_2019 (brightest NIR in the radiometry check) is the only region where both
+  NIR routes lose. Recommendation for the drone stage: the 4th-channel model.
+- IGN on all 50,700 images: RGB 0.6345, NIR-R-G 0.6368 (outside-12 choice 0.05 % / 0.08 %). Seed 0 of our arms vs IGN NIR-R-G:
+  RGBI −0.0058 [−0.0084, −0.0034] (12 classes), **+0.0045 [+0.0022, +0.0067] on the priority classes**; IGN NIR effect
+  +0.0023 n.s. (priority +0.0126). IGN leads on bare soil, vineyard, plowed land; SAM 3 + NIR on coniferous, deciduous,
+  brushwood.
+- **Verified: our test split IS IGN's official FLAIR-HUB test set** (same 16 domains, 50,700 patches; none of them in IGN's
+  TRAIN/VALID csv in github.com/IGNF/FLAIR-HUB `csv/FLAIR-HUB_FULL.zip`). No leakage in the IGN comparison.
+- Fast-batch claims that did NOT hold: NDVI +0.052 (-> +0.008), pervious collapse (0.573 everywhere without focus = the focus
+  was the cause), vineyard NIR loss (-> 0.000), adapter beats RGBI (-> reversed), SAM3 −0.11 behind IGN (-> −0.006),
+  D085 +0.031 (-> −0.015). Coniferous gain confirmed. Correction banner added to docs/update_2026-11-27.md.
+- Ops 28-29 Nov: freed GPUs 1 and 5 for other students (rgb_ngrdi_s1 stopped at ~11,240 with cap 2, resumed later; cost
+  ~10 min of work). The long queue had died at 27 Nov 22:08 (most likely a too-broad pkill during the fast cleanup),
+  leaving bare trainers; evaluations were run by a flock-guarded waiter. All 12 runs DONE 29 Nov.
+- Open: radiometry_check.py with the final runs (does radiometric distance predict the per-region NIR gain?); drone-stage NIR
+  augmentation / histogram matching; optional rgbi_ndvi; update the deck.
+
 ## 2026-11-28 — control arm `rgb_ngrdi` implemented (NDVI vs adapter capacity)
 
 - Same adapter as rgb_ndvi (same init, same x5 lr, RGB-only ViT), fed NGRDI = (G-R)/(G+R) instead of NDVI: no NIR.

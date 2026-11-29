@@ -96,6 +96,7 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 | `train/data.py`, `train/metrics.py` | RGBI loading, held-out-domain split, paired training schedule; mIoU, paired bootstrap |
 | `scripts/eval_ign.py`, `compare_ign.py` | IGN's published Swin-B UPerNet models (`IGNF/FLAIR-HUB_LC-A_{RGB,IR}_swinbase-upernet`, etalab-2.0) as a reference on our test subset; argmax restricted to our 12 classes; strict weight loading; output identical to IGN's own code (diff 0.0); `compare_ign.py` = paired bootstrap vs our runs |
 | `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
+| `docs/final_results.md`, `docs/final_figures.py` | **Final results write-up** (4 arms x 3 seeds + IGN, 29 Nov 2026) and its figures, computed from `outputs/cluster/final_report/{summary,ign_comparison}.json`; PDF `Group7_Final_Results_NIR.pdf` |
 | `docs/model_explained.md`, `docs/model_figures.py` | In-depth model explainer (layers, LoRA, NIR conv, semantic head, why 16 M, how updates work) + its diagrams; PDF via `docs/md_to_pdf.py` (`{full}` after an image = full width) |
 | `presentation/build_deck.py` | Builds the final deck (template of the previous presentation) **only from real runs**; `render_keynote.sh` exports .key/.pdf/PNGs |
 | `deliverables/` | Tracked snapshots of the built PDFs + deck (from the git-ignored `presentation/out/`). The deck's title slide gets student IDs from `team_ids.local.txt`: **strip them before copying it here** (public repo) |
@@ -117,6 +118,7 @@ Two releases are supported and both are read into **FLAIR #1 class ids (1-19)** 
   FLAIR #1 is still unverified on files; its dataset card says R,G,B,NIR,nDSM while the legacy loader
   assumed B,G,R, so **Phase 3 very likely ran on colour-swapped images.**
 - Domains: `D041_2021` / `D041-2021`; `domain_of` normalises both to `D041_2021`.
+- **Our test split = IGN's official FLAIR-HUB test set** (16 domains, 50,700 patches; verified against IGN's split csv: none of them in IGN's train/valid), so IGN's published models are a leakage-free reference.
 - Default evaluation classes are 1-12. NIR (channel 3 in both releases) is used only by
   `scripts/ndvi_indicators.py` and the training experiment (`train/`); height is never used (the EU UAV
   target has NIR but no height).
