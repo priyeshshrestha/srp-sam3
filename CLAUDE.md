@@ -98,6 +98,7 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 | `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
 | `docs/model_explained.md`, `docs/model_figures.py` | In-depth model explainer (layers, LoRA, NIR conv, semantic head, why 16 M, how updates work) + its diagrams; PDF via `docs/md_to_pdf.py` (`{full}` after an image = full width) |
 | `presentation/build_deck.py` | Builds the final deck (template of the previous presentation) **only from real runs**; `render_keynote.sh` exports .key/.pdf/PNGs |
+| `deliverables/` | Tracked snapshots of the built PDFs + deck (from the git-ignored `presentation/out/`). The deck's title slide gets student IDs from `team_ids.local.txt`: **strip them before copying it here** (public repo) |
 | `datasets/flair.py`, `ecological/` | Legacy composite/NDVI/Shannon code. Only `_read_tif`, `mask_path_for`, `domain_of`, `FLAIR_CLASSES` are used. |
 
 ## FLAIR facts
