@@ -1,5 +1,17 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-30 (evening) — radiometry check with the final runs; clean-ups; PR
+
+- `scripts/radiometry_check.py` gained `--arm NAME=run,run,run` (seed-averaged per-domain mIoU), `--pair A:B`, a NIR-only
+  distance, `|road NIR/R - train mean|`, Spearman and permutation p-values (measures fixed before looking). Ran on the
+  cluster CPU (`~/srp_phase3_ctrl/outputs/radiometry_final`, local copy `outputs/cluster/radiometry_final`), 4 arms x 3 seeds.
+- Result: Pearson r of the per-region gain with the NIR-only distance about −0.5 to −0.58 (perm. p 0.054-0.063) for all
+  three differences, BUT Spearman ~0 and the whole effect is D085_2019 (NIR distance 2.76; all others <= 1.04). Without
+  D085 the sign flips (r +0.21 to +0.49; 1 of 18 post-hoc checks p < 0.05). => no general "unusual NIR loses" relation;
+  only the one extreme region loses. Written into complete report section 7, conclusion 7, limits; next step removed.
+- Technical report PDF rebuilt with the arrow fallback font (footer label "technical report: SAM 3 with NIR on FLAIR-HUB").
+- Complete report: "Presentation" next step removed (done).
+
 ## 2026-11-30 (afternoon) — band matching on Potsdam, plain SAM 3 k = 1, deck rebuilt
 
 - **Label-free band matching (fixed before results):** per-band mean/sd of the 24 Potsdam TRAIN tiles' images rescaled to

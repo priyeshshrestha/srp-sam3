@@ -17,6 +17,13 @@ With --runs (finished runs evaluated on the same test images), each TEST domain 
 Euclidean distance of its class-mean colours from the mean of the TRAIN domains, in units of the between-domain sd
 (averaged over the classes it has), and Pearson r of that distance with the per-domain mIoU of each run and with the
 per-domain difference of the last two runs. Descriptive (16 test domains): nothing here is a test of a cause.
+
+With --arm NAME=run_s0,run_s1,... (repeatable) and --pair A:B, the per-domain mIoU of an arm is the mean over its seeds,
+and each pair's per-domain difference A - B is related to three measures fixed in advance (30 Nov 2026):
+  dist_all   the distance above (R, G, B, NIR)
+  dist_nir   the same distance on NIR only
+  road_nir_r |NIR/R of impervious surface in the domain - mean over the train domains| (roads change little with season)
+with Pearson r, Spearman rho and two-sided permutation p-values (--n_perm label shuffles). Still descriptive.
 Writes <out>/radiometry.md and radiometry.json.
 """
 import argparse
@@ -67,17 +74,53 @@ def summarise(per_patch):
     return out
 
 
-def radiometric_distance(summary, train_doms, dom):
-    """Mean over classes of || (dom mean - train-domain mean) / between-domain sd ||; None if no class to compare."""
-    ds = []
+def radiometric_distance(summary, train_doms, dom, bands=(0, 1, 2, 3)):
+    """Mean over classes of || (dom mean - train-domain mean) / between-domain sd || over `bands`; None if no class."""
+    ds, bands = [], list(bands)
     for c, s in summary.items():
         tr = [s["domains"][d]["mean"] for d in train_doms if d in s["domains"]]
         if dom not in s["domains"] or not tr:
             continue
-        sd = np.array(s["between_sd"])
+        sd = np.array(s["between_sd"])[bands]
         sd[sd == 0] = 1.0
-        ds.append(float(np.linalg.norm((np.array(s["domains"][dom]["mean"]) - np.mean(tr, 0)) / sd)))
+        diff = (np.array(s["domains"][dom]["mean"]) - np.mean(tr, 0))[bands]
+        ds.append(float(np.linalg.norm(diff / sd)))
     return float(np.mean(ds)) if ds else None
+
+
+def road_nir_r(summary, dom, road=3):
+    """NIR / R of the domain's mean impervious-surface colour; None if the domain has no such class."""
+    d = summary.get(road, {}).get("domains", {}).get(dom)
+    return d["mean"][3] / d["mean"][0] if d and d["mean"][0] > 0 else None
+
+
+def rank(a):
+    """Ranks 0..n-1 with ties averaged (for Spearman)."""
+    a = np.asarray(a, float)
+    order = a.argsort(kind="stable")
+    r = np.empty(len(a))
+    r[order] = np.arange(len(a))
+    for v in np.unique(a):
+        m = a == v
+        r[m] = r[m].mean()
+    return r
+
+
+def correlate(x, y, n_perm=10000, seed=0):
+    """Pearson r, Spearman rho and two-sided permutation p-values (shuffling y)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    out = {"n": int(len(x)), "pearson": pearson(x, y), "spearman": pearson(rank(x), rank(y))}
+    if len(x) < 3 or np.isnan(out["pearson"]):
+        out.update(p_pearson=float("nan"), p_spearman=float("nan"))
+        return out
+    rng = np.random.default_rng(seed)
+    rx, ry = rank(x), rank(y)
+    perm = np.array([rng.permutation(len(y)) for _ in range(n_perm)])
+    pp = np.array([pearson(x, y[i]) for i in perm])
+    ps = np.array([pearson(rx, ry[i]) for i in perm])
+    out["p_pearson"] = float((np.sum(np.abs(pp) >= abs(out["pearson"]) - 1e-12) + 1) / (n_perm + 1))
+    out["p_spearman"] = float((np.sum(np.abs(ps) >= abs(out["spearman"]) - 1e-12) + 1) / (n_perm + 1))
+    return out
 
 
 def per_domain_miou(run_dir):
@@ -96,6 +139,63 @@ def pearson(a, b):
     return float(np.corrcoef(a, b)[0, 1])
 
 
+def arms_vs_radiometry(a, summ, dom_role, med_date):
+    """Seed-averaged per-domain mIoU per arm, per-domain pair differences, and their relation to the three measures."""
+    train_doms = [d for d, r in dom_role.items() if r == "train"]
+    arm_miou, rels0 = {}, None
+    for spec in a.arm:
+        name, runs = spec.split("=", 1)
+        per_seed = []
+        for run in runs.split(","):
+            m, rels = per_domain_miou(run)
+            if rels0 is not None and rels != rels0:
+                sys.exit(f"ERROR: {run} was evaluated on different test images than the first run")
+            rels0 = rels
+            per_seed.append(m)
+        doms = sorted(set.intersection(*(set(m) for m in per_seed)))
+        arm_miou[name] = {d: float(np.mean([m[d] for m in per_seed])) for d in doms}
+        arm_miou[name + "__n_seeds"] = len(per_seed)
+    names = [s.split("=", 1)[0] for s in a.arm]
+    test_doms = sorted(set.intersection(*(set(arm_miou[n]) for n in names)))
+    tr_ratio = [road_nir_r(summ, d) for d in train_doms]
+    tr_ratio = float(np.mean([v for v in tr_ratio if v is not None]))
+    meas = {}
+    for d in test_doms:
+        r = road_nir_r(summ, d)
+        meas[d] = {"dist_all": radiometric_distance(summ, train_doms, d),
+                   "dist_nir": radiometric_distance(summ, train_doms, d, bands=(3,)),
+                   "road_nir_r": r, "road_nir_r_dev": None if r is None else abs(r - tr_ratio)}
+    pairs = [p.split(":") for p in a.pair]
+    delta = {f"{x} - {y}": {d: arm_miou[x][d] - arm_miou[y][d] for d in test_doms} for x, y in pairs}
+    keys = (("dist_all", "distance R,G,B,NIR"), ("dist_nir", "distance NIR only"),
+            ("road_nir_r_dev", "|road NIR/R - train mean|"))
+    corr = {}
+    for pn, dd in delta.items():
+        for k, _ in keys:
+            ds = [d for d in test_doms if meas[d][k] is not None]
+            corr[f"{pn} | {k}"] = correlate([meas[d][k] for d in ds], [dd[d] for d in ds], a.n_perm)
+    seeds = ", ".join(f"{n} {arm_miou[n + '__n_seeds']}" for n in names)
+    lines = ["", "## Final runs: per-region differences vs how unusual the region's colours are", "",
+             f"Per-domain mIoU averaged over seeds ({seeds}). Measures fixed before looking (30 Nov 2026): distance on "
+             f"all bands, distance on NIR only, and |road NIR/R - train-domain mean| (train mean {tr_ratio:.2f}). "
+             "Descriptive: 16 regions, several comparisons, no multiple-testing correction.", "",
+             "| Domain | median date | dist all | dist NIR | road NIR/R | " + " | ".join(f"Δ {p}" for p in delta) + " |",
+             "|---|---|---|---|---|" + "---|" * len(delta)]
+    for d in sorted(test_doms, key=lambda d: -(meas[d]["road_nir_r"] or 0)):
+        m = meas[d]
+        f = lambda v, fmt: "–" if v is None else format(v, fmt)  # noqa: E731
+        lines.append(f"| {d} | {med_date.get(d, '')} | {f(m['dist_all'], '.2f')} | {f(m['dist_nir'], '.2f')} | "
+                     f"{f(m['road_nir_r'], '.2f')} | " + " | ".join(f"{delta[p][d]:+.4f}" for p in delta) + " |")
+    lines += ["", "| Difference | measure | n | Pearson r (perm. p) | Spearman rho (perm. p) |", "|---|---|---|---|---|"]
+    for pn in delta:
+        for k, label in keys:
+            c = corr[f"{pn} | {k}"]
+            lines.append(f"| {pn} | {label} | {c['n']} | {c['pearson']:+.2f} ({c['p_pearson']:.3f}) | "
+                         f"{c['spearman']:+.2f} ({c['p_spearman']:.3f}) |")
+    res = {"arm_miou": arm_miou, "measures": meas, "train_road_nir_r": tr_ratio, "delta": delta, "corr": corr}
+    return lines, res
+
+
 def main():
     from train.data import load_rgbi, load_split
     ap = argparse.ArgumentParser()
@@ -109,6 +209,9 @@ def main():
     ap.add_argument("--min_px", type=int, default=2000)
     ap.add_argument("--dates", help="patch_dates.json from season_check.py (adds the median date per domain)")
     ap.add_argument("--runs", nargs="*", default=[], help="evaluated runs; the last two give the per-domain difference")
+    ap.add_argument("--arm", action="append", default=[], help="NAME=run_dir[,run_dir...] (seeds averaged per domain)")
+    ap.add_argument("--pair", action="append", default=[], help="A:B -> per-domain difference A - B of two --arm names")
+    ap.add_argument("--n_perm", type=int, default=10000)
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -184,6 +287,10 @@ def main():
                   + ", ".join(f"{k}: {v:+.2f}" for k, v in corr.items()) + ".",
                   "", "_With ~16 domains, |r| below about 0.5 is compatible with no relation (p > 0.05)._"]
         res.update({"distance": dist, "per_domain_miou": mious, "pearson_r": corr})
+    if a.arm:
+        lines_a, res_a = arms_vs_radiometry(a, summ, dom_role, med_date)
+        lines += lines_a
+        res["arms"] = res_a
     with open(os.path.join(a.out, "radiometry.md"), "w") as fh:
         fh.write("\n".join(lines) + "\n")
     with open(os.path.join(a.out, "radiometry.json"), "w") as fh:

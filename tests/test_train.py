@@ -382,6 +382,27 @@ def test_radiometry_campaign_effect_and_distance():
     assert radiometric_distance(s, ["D001_2020"], "D999_2020") is None
 
 
+def test_radiometry_nir_measures_and_permutation():
+    """NIR-only distance ignores R, G, B; road NIR/R reads class 3; permutation p is small for a perfect relation."""
+    from scripts.radiometry_check import correlate, radiometric_distance, rank, road_nir_r, summarise
+    rng = np.random.default_rng(1)
+    per_patch = {}
+    for d, rgb_off, nir_off in (("D001_2020", 0, 0), ("D002_2020", 10, 10), ("D003_2020", 20, 20),
+                                ("T001_2021", 200, 0), ("T002_2021", 0, 200)):
+        per_patch[d] = [{3: list(np.r_[[100 + rgb_off] * 3, 100 + nir_off] + rng.normal(0, 1, 4))} for _ in range(4)]
+    s = summarise(per_patch)
+    tr = ["D001_2020", "D002_2020", "D003_2020"]
+    # T001 differs only in R, G, B; T002 only in NIR
+    assert radiometric_distance(s, tr, "T001_2021", bands=(3,)) < 2 < radiometric_distance(s, tr, "T002_2021", bands=(3,))
+    assert abs(road_nir_r(s, "T002_2021") - 3.0) < 0.05 and road_nir_r(s, "D999_2020") is None
+    assert list(rank([3, 1, 2, 2])) == [3, 0, 1.5, 1.5]
+    x = np.arange(12.0)
+    c = correlate(x, 2 * x + 1, n_perm=2000)
+    assert c["pearson"] > 0.999 and c["spearman"] > 0.999 and c["p_pearson"] < 0.01, c
+    c0 = correlate(x, rng.permutation(12).astype(float), n_perm=2000)
+    assert 0 <= c0["p_spearman"] <= 1
+
+
 def test_shannon_from_confusions():
     """H from class shares: one class = 0, k equal classes = ln k; truth = row sums, prediction = column sums."""
     from scripts.shannon_check import paired_mae_delta, shannon, true_pred_h

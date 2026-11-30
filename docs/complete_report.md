@@ -228,6 +228,24 @@ What the regions show:
 
 This table describes the results; with 16 regions and 4 comparisons it is not corrected for multiple testing.
 
+**Do regions with unusual NIR lose more? Not in general (radiometry check, 30 Nov).** We tested the D085_2019 idea on all 16 test regions with the final runs (mean of the 3 seeds per arm). Before looking, we fixed three measures of how unusual a region's colours are compared with the training regions:
+
+- the colour distance over R, G, B and NIR (as in the 27 Nov update);
+- the same distance on NIR only;
+- how far the roads' NIR/red ratio is from the training regions' average (0.63).
+
+| Gain per region, related to … | colour distance (all bands) | NIR-only distance | road NIR/red ratio |
+|---|---|---|---|
+| RGB + NIR − RGB | r = −0.20 (p 0.48) | r = −0.58 (p 0.057) | r = −0.37 (p 0.14) |
+| NDVI adapter − RGB | r = −0.14 (p 0.61) | r = −0.47 (p 0.063) | r = −0.33 (p 0.22) |
+| NDVI adapter − control | r = −0.16 (p 0.55) | r = −0.54 (p 0.054) | r = −0.36 (p 0.16) |
+
+(Pearson r over 16 regions; p from 10,000 random reshufflings.)
+
+- **The negative correlations come from one region.** D085_2019's NIR distance is 2.76; all other regions are at 1.04 or below. The rank correlation (Spearman), which a single extreme point can't dominate, is close to zero (−0.03 to +0.31, none significant).
+- **Without D085_2019, the sign flips.** Across the other 15 regions, a more unusual NIR goes with a slightly *larger* NIR gain (Pearson r = +0.21 to +0.49). Only 1 of these 18 checks reaches p < 0.05 (Spearman, RGB + NIR − RGB against the road ratio: +0.59, p 0.03), which is about what chance gives. We did this check after seeing the result, so it only describes the data.
+- **What this means.** The FLAIR data don't show that a moderately different NIR scale costs the model anything. Only the one extreme region lost, so the risk is real for very unusual NIR, not for every new campaign. For the drone data, this is one more reason to check how far its NIR is from FLAIR's before trusting zero-shot maps.
+
 ## 8. Comparison with IGN's own FLAIR-HUB models
 
 **Why.** So far SAM 3 could only be compared with itself. IGN, the French mapping agency that made FLAIR-HUB, publishes trained segmentation models. Running them on our test images shows how good fine-tuned SAM 3 is compared with a specialist built for exactly this data, and whether NIR helps the specialist too.
@@ -612,7 +630,7 @@ Rescaling changes nothing that matters, and the NIR model stays about 0.02 behin
 4. **A big pretrained model plus a small fine-tune is competitive.** Training about 2% of SAM 3's parameters on a quarter of the data brings it within 0.006 mIoU of a specialist trained from all of FLAIR-HUB.
 5. **Training-free few-shot is not the way for land cover; few-shot fine-tuning is.** Exemplar-based SAM barely beats "predict everything", while the fine-tuned model reaches 0.63. For the drone data, we adapt the fine-tuned model with a few labelled images.
 6. **NDVI and Shannon belong in the model's input or output, not in hand-made masks.** NDVI rules break across campaigns; the information helps when the model learns it. Shannon diversity works well as an output indicator (r = 0.92), but it can't show the vegetation-type errors that NIR fixes.
-7. **The main risk for the drone transfer is how NIR is recorded.** On the same surface (roads), FLAIR's own flight campaigns differ about 3× in how bright NIR is relative to red, and the region with the most unusual NIR (D085_2019) is the only region where both NIR routes lost. A new drone camera will record NIR on yet another scale. Potsdam confirmed this: there, NIR cost 0.020 mIoU without local training.
+7. **The main risk for the drone transfer is how NIR is recorded.** On the same surface (roads), FLAIR's own flight campaigns differ about 3× in how bright NIR is relative to red, and the region with by far the most unusual NIR (D085_2019) is the only region where both NIR routes lost. Moderate differences did not cost anything across the other 15 regions (section 7), so the danger is a very different NIR, not every new campaign. Potsdam showed a second danger: a different season. There, NIR cost 0.020 mIoU without local training, and rescaling the bands did not help.
 8. **A few labelled local images fix the transfer.** On Potsdam, one labelled 100 m × 100 m piece raised the mIoU from 0.68 to 0.76, and 20 pieces to 0.81. With 5 or more pieces NIR helps again, and from 5 pieces on, starting from plain SAM 3 works as well as starting from our FLAIR model (with 1 piece it is 0.023 worse). **The plan for the drone data: FLAIR-trained RGB + NIR model, about 5 labelled pieces, a short fine-tune.**
 
 ## 17. Limits
@@ -621,7 +639,7 @@ Rescaling changes nothing that matters, and the NIR model stays about 0.02 behin
 - **The intervals cover test-image sampling only.** Training randomness is judged from the per-seed results.
 - **The IGN comparison uses seed 0 of our arms** and compares model + training recipe, not architectures.
 - **One dataset (France, 20 cm aerial images, 2019–2022).** The drone data will have a different resolution, camera and NIR scale.
-- **The per-region tables are descriptive.** 16 regions and several comparisons, no correction for multiple testing; the D085_2019 explanation is a hypothesis.
+- **The per-region tables are descriptive.** 16 regions and several comparisons, no correction for multiple testing; the D085_2019 explanation rests on one region (the radiometry check found no general relation).
 - **The few-shot benchmark is preliminary:** a 250-patch toy subset, RGB only, laptop run; SAM 1 missing, SAM 3 5-shot incomplete.
 - **The Shannon analysis uses class shares only.** It says nothing about where the classes are, and the index ignores which classes are confused.
 - **The training curves show training loss only;** there was no separate validation set during training.
@@ -630,12 +648,10 @@ Rescaling changes nothing that matters, and the NIR model stays about 0.02 behin
 
 ## 18. Next steps
 
-- **Radiometry with the final runs:** repeat the region-by-region radiometry check (27 Nov update, section 5.2) with these runs, to test properly whether regions with unusual NIR lose more. It runs on CPU, no GPU needed.
 - **Find out the final EU test dataset** (name or link). It decides whether the pilot runs on mDRONES4rivers or on ICAERUS data.
 - **Drone pilot (section 14):** convert, run zero-shot, label 15–20 tiles, then few-shot fine-tuning with k = 1, 3, 5. The Potsdam test (section 15) suggests labelling at least 5 pieces of 100 m × 100 m and comparing RGB with RGB + NIR at each k; the Potsdam scripts (`scripts/potsdam_fewshot.py`) can be reused for this.
 - **NIR robustness:** random NIR brightness changes during training, so the model copes with a new NIR scale. Simply rescaling the bands to FLAIR's statistics did not help on Potsdam (section 15), where the problem was the season, not the scale.
 - **Optional:** the 4th arm `rgbi_ndvi` (NIR channel *and* NDVI adapter) would complete the 2 × 2 design. Given that the adapter adds little on top of NIR as a channel, it is low priority.
-- **Presentation:** update the final deck with these results.
 
 ## Glossary
 

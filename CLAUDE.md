@@ -37,6 +37,7 @@ python scripts/potsdam_fewshot.py --init_run $T/runs/rgbi_s0 --data ~/potsdam_20
 python scripts/potsdam_report.py --zeroshot <dir>/zeroshot_20cm [<dir>/zeroshot_20cm_matched] --fewshot <dir>/fewshot --out <dir>/report;  python tests/test_potsdam.py
 # label-free band matching: band_stats.py (FLAIR train sample / Potsdam train tiles) -> potsdam_eval.py --match_src --match_dst --match_bands nir|all
 python scripts/radiometry_check.py --split $T/split.json --root $FLAIR_DATA_DIR --band_order rgb --out $T/radiometry --dates $T/season/patch_dates.json --runs $T/runs/rgb_s0 $T/runs/rgbi_s0   # campaign colour differences per class/domain (CPU) vs per-domain results
+#   seeds averaged + NIR-only measures: ... --arm rgb=$T/runs/rgb_s0,$T/runs/rgb_s1,$T/runs/rgb_s2 --arm rgbi=... --pair rgbi:rgb   (result 30 Nov: no general relation; only D085_2019)
 ```
 
 Tests are plain asserts in `__main__`, not pytest. Run scripts from the repo root. **Keep the tests
