@@ -1,5 +1,32 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-30 (night) — A3 poster as an editable draw.io file
+
+- `presentation/build_poster.py` -> `presentation/out/poster/SRP_Group7_Poster_A3.drawio` (+ `poster_preview.png`,
+  approximate render that flags text overflow); copy in `deliverables/`. User's choices: new title + subtitle, A3, Georgia,
+  FLAIR only (no Potsdam), style of their draft kept, icons removed.
+- The user's draft (image) had errors, all replaced by computed values: control sd (0.0020, not 0.0030), per-class bars
+  (coniferous +0.057, water level, plowed land lowest), architecture ("SAM 3 frozen -> mask decoder", "RGB+NDVI 4xHxW"),
+  "per-class mIoU" -> IoU, and AI-looking sample/prediction images and legend colours (now real FLAIR patches, real
+  predictions of rgb_s0/rgbi_s0 on D076-2019 UA-S1-31_2-1, official FLAIR-HUB colours). Correct in the draft: 300
+  episodes, SAM 2.1, pixel acc 0.772 (seed mean), main mIoUs. Added: predict-all baseline (0.293) beside the few-shot
+  numbers, fairness caveat, references + licence acknowledgements (FLAIR-HUB etalab-2.0, SAM License).
+- sd on the poster = np.std (ddof 0), as train_report / the complete report.
+- Revision (user): model diagram redrawn as a left-to-right "Overall framework" (inputs -> patch embedding incl. new
+  NIR filters -> frozen ViT blocks with LoRA, dashed NDVI adapter -> semantic head with frozen text encoder -> real
+  predicted class map); whole patch embedding marked trained (0.1x lr, model_explained 4.3). Key takeaways removed;
+  conclusion full width; method steps moved to the left column; tables plain (rules only, no fills); subheads plain.
+- Revision 2 (user): Method + framework merged into one right-column "Methodology" (input-variant column -> patch
+  embedding -> frozen ViT + LoRA -> semantic head/text encoder -> habitat map; dashed NDVI adapter and dashed "next:
+  few-shot adaptation to drone data" box, no Potsdam numbers; NDVI/NGRDI formulas; plain Dataset + Training setup
+  tables from summary.json setup; fairness note). Training-loss charts moved to the left column.
+  Not copied from the user's sketch: "SAM 3 frozen -> mask decoder" and "RGB+NDVI 4xHxW" (both wrong for our model).
+- A1 (user): `--paper A1` (now the default; `--paper A3` still works and is unchanged, preview md5-identical) writes
+  `SRP_Group7_Poster_A1.drawio`, page 2339 x 3311. The layout stays in A3 units and is scaled x2 at output
+  (positions, font sizes, line widths, padding); charts at 600 dpi, FLAIR patches at their native 512 px, header
+  strip x2, so print sharpness matches A3. The prediction panels come from train_report's figure (~400 px each),
+  about 200 dpi at A1. Preview: `poster_preview_<paper>.png`. Both files in `deliverables/`.
+
 ## 2026-11-30 (late) — NIR robustness arm running; new project title
 
 - **Title (user's choice):** "Few-Shot Habitat Mapping for Biodiversity Monitoring", subtitle "Adapting SAM 3 with

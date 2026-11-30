@@ -8,6 +8,8 @@ without rebuilding. Each file reflects the results at the time it was built; the
 |---|---|---|
 | **`Group7_Complete_Report.pdf`** | **The complete report (29 Nov 2026). Start here.** Goals and every decision; the 4 trained arms x 3 seeds and IGN's models on the full official test set; training-loss curves; Shannon diversity from the maps; the training-free few-shot benchmark; NDVI masks and radiometry; the EU drone data and how to label it; **ISPRS Potsdam zero-shot and few-shot fine-tuning (section 15, updated 30 Nov incl. plain SAM 3 with 1 piece)** | `docs/complete_report.md`, `docs/final_figures.py`, `docs/loss_figures.py`, `docs/potsdam_figures.py` |
 | `SRP_Group7_Final.pptx` | Final presentation deck, 24 slides: few-shot benchmark, NIR training (4 arms + IGN), ISPRS Potsdam (built with `--public`: no student IDs) | `presentation/build_deck.py` |
+| `SRP_Group7_Poster_A1.drawio` | A1 poster (print size), editable in draw.io (font Georgia; charts and photos embedded as images) | `presentation/build_poster.py` (default `--paper A1`) |
+| `SRP_Group7_Poster_A3.drawio` | The same poster at A3 | `presentation/build_poster.py --paper A3` |
 | `SRP_Group7_Speaker_Script.pdf` | Speaker script for the deck | `presentation/speaker_script.md` |
 | `Group7_Project_Status.pdf` | Project status | `docs/group_update.md` |
 | `Group7_Technical_Report_NIR.pdf` | Technical report: SAM 3 RGB vs RGB+NIR training | `docs/technical_nir_training.md` |
