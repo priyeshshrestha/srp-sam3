@@ -25,6 +25,11 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 for name, idx in (("HN", 0), ("HN-B", 1), ("HN-I", 2), ("HN-BI", 3)):
     pdfmetrics.registerFont(TTFont(name, "/System/Library/Fonts/HelveticaNeue.ttc", subfontIndex=idx))
 registerFontFamily("HN", normal="HN", bold="HN-B", italic="HN-I", boldItalic="HN-BI")
+# Helvetica Neue has no arrows: draw characters it lacks with a fallback font (else they print as blank boxes).
+_HN_CMAP = pdfmetrics.getFont("HN").face.charToGlyph
+_FALLBACK = "/System/Library/Fonts/Supplemental/Arial Unicode.ttf"
+if os.path.exists(_FALLBACK):
+    pdfmetrics.registerFont(TTFont("FB", _FALLBACK))
 
 INK, GREY, GREEN, RULE, ROWBG = (HexColor(c) for c in ("#1a1a1a", "#666666", "#2a4d38", "#b0b0b0", "#e5e5e5"))
 TITLE = ParagraphStyle("t", fontName="HN-B", fontSize=21, leading=26, textColor=INK, spaceAfter=8)
@@ -46,6 +51,8 @@ def inline(t):
     t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
     t = re.sub(r"(?<![\w*])\*(?!\s)(.+?)(?<!\s)\*(?![\w*])", r"<i>\1</i>", t)
     t = re.sub(r"`(.+?)`", r'<font face="Courier" size="9">\1</font>', t)
+    if os.path.exists(_FALLBACK):
+        t = "".join(f'<font face="FB">{c}</font>' if ord(c) > 127 and ord(c) not in _HN_CMAP else c for c in t)
     return t
 
 

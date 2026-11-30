@@ -382,6 +382,20 @@ def test_radiometry_campaign_effect_and_distance():
     assert radiometric_distance(s, ["D001_2020"], "D999_2020") is None
 
 
+def test_shannon_from_confusions():
+    """H from class shares: one class = 0, k equal classes = ln k; truth = row sums, prediction = column sums."""
+    from scripts.shannon_check import paired_mae_delta, shannon, true_pred_h
+    assert abs(shannon(np.array([5, 0, 0]))) < 1e-12
+    assert abs(shannon(np.array([3, 3, 3, 3])) - np.log(4)) < 1e-12
+    conf = np.zeros((1, 3, 3), dtype=np.int64)
+    conf[0, 0, 0], conf[0, 1, 0] = 50, 50          # truth: classes 0 and 1 half/half; prediction: all class 0
+    ht, hp = true_pred_h(conf)
+    assert abs(ht[0] - np.log(2)) < 1e-12 and abs(hp[0]) < 1e-12
+    a, b = np.full(200, 0.3), np.full(200, 0.1)
+    d = paired_mae_delta(a, b, n_boot=200)
+    assert abs(d["delta"] + 0.2) < 1e-12 and d["significant"]
+
+
 if __name__ == "__main__":
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_") and callable(v)]
     for t in tests:

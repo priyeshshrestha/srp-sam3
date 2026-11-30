@@ -30,6 +30,11 @@ python tests/test_train.py; python tests/test_gpu_queue.py; python tests/test_ru
 python scripts/eval_ign.py --model irg|rgb --root $FLAIR_DATA_DIR --split $T/split.json --band_order rgb --limit 2000 --out $T/ign/irg
 python scripts/compare_ign.py --model "SAM3 RGB=$T/runs/rgb_s0" --model "IGN RGB=$T/ign/rgb" ... --pair "IGN RGB:SAM3 RGB" --out $T/ign/comparison
 python tests/test_ign.py
+# ISPRS Potsdam (R,G,B,NIR, labelled; stand-in for the drone data): prepare 5 cm -> 20 cm, zero-shot, few-shot fine-tune, report
+python scripts/potsdam_prepare.py --raw ~/potsdam_raw --factor 4 --out ~/potsdam_20cm
+python scripts/potsdam_eval.py --run $T/runs/rgbi_s0 --data ~/potsdam_20cm --out <dir>/zeroshot_20cm/rgbi_s0
+python scripts/potsdam_fewshot.py --init_run $T/runs/rgbi_s0 --data ~/potsdam_20cm --k 5 --rep 0 --out <dir>/fewshot/rgbi_k5_r0   # or --init_base rgbi
+python scripts/potsdam_report.py --zeroshot <dir>/zeroshot_20cm --fewshot <dir>/fewshot --out <dir>/report;  python tests/test_potsdam.py
 python scripts/radiometry_check.py --split $T/split.json --root $FLAIR_DATA_DIR --band_order rgb --out $T/radiometry --dates $T/season/patch_dates.json --runs $T/runs/rgb_s0 $T/runs/rgbi_s0   # campaign colour differences per class/domain (CPU) vs per-domain results
 ```
 
@@ -95,8 +100,9 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 | `train/sam3_rgbi.py` | SAM 3 with widened (zero-init NIR) patch embedding, LoRA, semantic head; `TinySeg` stand-in |
 | `train/data.py`, `train/metrics.py` | RGBI loading, held-out-domain split, paired training schedule; mIoU, paired bootstrap |
 | `scripts/eval_ign.py`, `compare_ign.py` | IGN's published Swin-B UPerNet models (`IGNF/FLAIR-HUB_LC-A_{RGB,IR}_swinbase-upernet`, etalab-2.0) as a reference on our test subset; argmax restricted to our 12 classes; strict weight loading; output identical to IGN's own code (diff 0.0); `compare_ign.py` = paired bootstrap vs our runs |
-| `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
-| `docs/final_results.md`, `docs/final_figures.py` | **Final results write-up** (4 arms x 3 seeds + IGN, 29 Nov 2026) and its figures, computed from `outputs/cluster/final_report/{summary,ign_comparison}.json`; PDF `Group7_Final_Results_NIR.pdf` |
+| `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `shannon_check.py` (Shannon diversity of predicted vs true class shares per test patch, from eval.npz; no GPU); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
+| `docs/complete_report.md`, `docs/final_figures.py`, `docs/loss_figures.py` | **The complete report** (goals + decisions, 4 arms x 3 seeds + IGN, loss curves, Shannon, few-shot benchmark, NDVI masks, EU drone plan + labelling scheme, ISPRS Potsdam zero-/few-shot); figures computed from `outputs/cluster/final_report/*.json`, `outputs/cluster/potsdam/potsdam_report.json` and the runs' `train_log.jsonl`; PDF `Group7_Complete_Report.pdf` |
+| `datasets/potsdam.py`, `scripts/potsdam_{prepare,eval,fewshot,report}.py` | ISPRS Potsdam as a labelled R,G,B,NIR test outside FLAIR: official 24/14 tile split, 4 scored classes (car/clutter ignored), FLAIR->Potsdam class merge and Potsdam->FLAIR few-shot targets **fixed before any result**, NIR band check; few-shot = short fine-tune from a FLAIR run (or plain SAM 3) on k nested 100 m pieces, RGB and RGBI get identical pieces; CIs resample whole tiles. Figure: `docs/potsdam_figures.py` (complete report section 15). **Potsdam is leaf-off (winter).** |
 | `docs/model_explained.md`, `docs/model_figures.py` | In-depth model explainer (layers, LoRA, NIR conv, semantic head, why 16 M, how updates work) + its diagrams; PDF via `docs/md_to_pdf.py` (`{full}` after an image = full width) |
 | `presentation/build_deck.py` | Builds the final deck (template of the previous presentation) **only from real runs**; `render_keynote.sh` exports .key/.pdf/PNGs |
 | `deliverables/` | Tracked snapshots of the built PDFs + deck (from the git-ignored `presentation/out/`). The deck's title slide gets student IDs from `team_ids.local.txt`: **strip them before copying it here** (public repo) |

@@ -1,5 +1,93 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-30 (day) — Potsdam written into the complete report
+
+- `docs/complete_report.md` section 15 (new; Conclusions/Limits/Next steps are now 16/17/18): why Potsdam, preparation,
+  class merge, zero-shot, few-shot setup + results, per-class, what it means (recipe for the drone data: FLAIR RGB+NIR
+  model + ~5 labelled 100 m pieces + short fine-tune), limits. Also At a glance, decision table, conclusion 8, glossary,
+  sources. PDF rebuilt (27 pages) and copied to `deliverables/`.
+- `scripts/potsdam_report.py` now also writes per-class IoU after few-shot, where true tree pixels go (`tree_pixels_as`,
+  `fewshot_tree_as`) and the paired plain-SAM 3 − FLAIR-start comparison (was computed ad hoc before; same numbers).
+  Eval files copied to `outputs/cluster/potsdam/runs/` (git-ignored); report rebuilt there; `docs/potsdam_figures.py` ->
+  `docs/fig/potsdam_fewshot.png`. Potsdam NDVI on the 20 cm test tiles: low vegetation 0.182, tree 0.178.
+- `docs/md_to_pdf.py`: characters missing from Helvetica Neue (→, ←) are now drawn with a fallback font; before, every
+  "→" in the complete report PDF printed as a blank (also in the PDF pushed on 29 Nov). Other PDFs not rebuilt
+  (technical report has one "←").
+- Tests: run with `.venv/bin/python` (3.11). The system `python` (3.9, old torch) fails the TinySeg eval test because its
+  `torch.autocast(enabled=False)` still probes CUDA — an environment issue, not a code bug.
+
+## 2026-11-30 (night) — Potsdam few-shot RESULTS (all 24 runs done 03:36, 0 errors)
+
+Report: cluster `~/srp_phase3_ctrl/outputs/potsdam/report/` (copy on the Mac: `outputs/cluster/potsdam/`). 14 official test
+tiles, 4 classes, 20 cm, mean ± sd over 3 repetitions (different shots; RGB and RGBI share shots per repetition):
+
+| start model | k = 0 | k = 1 | k = 5 | k = 20 |
+|---|---|---|---|---|
+| FLAIR RGB (rgb_s0) | 0.682 | 0.764 ± 0.014 | 0.786 ± 0.006 | 0.806 ± 0.002 |
+| FLAIR RGB+NIR (rgbi_s0) | 0.662 | 0.764 ± 0.015 | 0.794 ± 0.005 | 0.811 ± 0.003 |
+| plain SAM 3, RGB+NIR (no FLAIR) | – | (not run) | 0.790 ± 0.003 | 0.812 ± 0.003 |
+
+- Paired RGBI − RGB: k0 −0.020 [−0.026, −0.014]*; k1 +0.0005 n.s.; **k5 +0.0074 [+0.0050, +0.0097]*; k20 +0.0049 [+0.0011, +0.0092]***
+  -> NIR hurts zero-shot (winter, leafless trees: NDVI tree = grass) but helps again once a few local images are seen.
+- Trees: 0.45 (zero-shot RGB) -> 0.64 (k1) -> 0.70-0.71 (k20). Buildings ~0.92-0.93 throughout.
+- Plain SAM 3 − FLAIR-RGBI: k5 −0.0035 [−0.0091, +0.0021], k20 +0.0012 [−0.0031, +0.0051], both n.s. -> with >= 5 labelled
+  pieces, FLAIR pre-training adds nothing measurable on Potsdam; its value is zero-shot (plain SAM 3 text-only was 0.18 on
+  FLAIR) and possibly k = 1 (not tested). k = 1 varies a lot with WHICH piece is labelled (0.748-0.776).
+- Caveats: one FLAIR seed per start model; 300 steps fixed a priori; urban winter scene, 4 merged classes.
+
+## 2026-11-29 (late) — Potsdam: zero-shot done, few-shot batch running
+
+- Claude now runs commands on the cluster itself via `ssh` (key auth; rsync stays blocked -> files go as `tar | ssh 'tar x'`).
+- Data: Potsdam.zip (13.3 GB, ISPRS seafile, public benchmark password) in `~/potsdam_raw`; only 4_Ortho_RGBIR + 5_Labels_all
+  unpacked. Prepared `~/potsdam_20cm`, `~/potsdam_10cm` (38 tiles; NDVI(tree) - NDVI(impervious) 0.17-0.27 everywhere = band 4 is NIR;
+  preview colours natural = R/B correct). Label file 4_12 has noisy colours -> nearest legend colour within 64 per channel
+  (100 % of 4_12, 0.7 % of 6_7, 0 elsewhere; recorded in the manifest). **Potsdam was flown in winter: leafless trees.**
+- **Zero-shot (seed 0, 14 test tiles, 4 classes):** 20 cm RGB 0.682, RGBI 0.662, Δ −0.020 [−0.026, −0.014]; 10 cm RGB 0.692,
+  RGBI 0.668, Δ −0.023. Buildings 0.90-0.92, trees only 0.40-0.48 (half of tree pixels -> low vegetation). Cause: Potsdam NDVI
+  tree 0.18 = low vegetation 0.19 (leafless), while in FLAIR summer trees have clearly higher NDVI than grass -> the learned
+  NIR cue misleads. Reports: `~/srp_phase3_ctrl/outputs/potsdam/report_zeroshot`.
+- **Few-shot batch started 29 Nov 23:24** on GPUs 2,3,4,5 (GPU 1 left free on request; GPU 0 is someone else's): screens
+  `pfs_gpu2..5`, worker `outputs/potsdam/fewshot_worker.sh` (retries on OOM), 24 runs: {rgb_s0, rgbi_s0} x k {1,5,20} x rep {0,1,2}
+  + plain SAM 3 (`--init_base rgbi`) x k {5,20} x rep {0,1,2}; 300 steps (~7.45 s/step) -> ~39 min/run, done ~03:20.
+  Logs `outputs/potsdam/logs/`. Report: `python scripts/potsdam_report.py --zeroshot outputs/potsdam/zeroshot_20cm
+  --fewshot outputs/potsdam/fewshot --out outputs/potsdam/report`.
+
+## 2026-11-29 (night) — ISPRS Potsdam as a labelled stand-in for the EU drone data (code ready, not yet run)
+
+- Decision (user): no labelling and no generic "any dataset" tool for now; instead zero-shot, then few-shot, on the public
+  dataset closest to the EU drone data that HAS labels. Chosen: **ISPRS Potsdam** (5 cm, R,G,B,NIR, 38 tiles of
+  6000 x 6000, full labels; 4 scored classes impervious/building/low vegetation/tree; car + clutter ignored). Plus a
+  later visual-only check on mDRONES4rivers (real MicaSense drone data, no labels).
+- Code (tests: `python tests/test_potsdam.py`, 9 pass, no data/GPU): `datasets/potsdam.py` (official 24/14 split, colours,
+  class merging OURS_TO_POTSDAM / POTSDAM_TO_OURS fixed BEFORE any result, nested shot order), `scripts/potsdam_prepare.py`
+  (5 cm -> 20/10 cm, stops on missing tiles, unknown colours or if channel 3 does not behave like NIR),
+  `scripts/potsdam_eval.py` (zero-shot of a run on 500 px pieces = 100 m), `scripts/potsdam_fewshot.py` (fine-tune from a
+  FLAIR run on k pieces of the TRAIN tiles, score on the 14 TEST tiles; RGB and RGBI get identical shots/augmentations),
+  `scripts/potsdam_report.py` (tables, paired CIs resampling whole tiles, k-shot curve).
+- Next: user downloads Potsdam via the ISPRS page (password shown as an image) -> `4_Ortho_RGBIR.zip` + `5_Labels_all.zip`
+  -> cluster `~/potsdam_raw`; code copied to `~/srp_phase3_ctrl`; prepare 20 cm + 10 cm; zero-shot rgb_s0 / rgbi_s0 (from
+  `~/srp_phase3/outputs/long/train/runs`); look at results; THEN few-shot k = 1, 5, 20 x 3 repetitions x {rgb, rgbi}
+  (~18 runs x ~40 min).
+- Claude running ssh/rsync from the Mac: SSH key set up by the user and allow rules added, but every ssh/rsync call
+  (even local `rsync --version`) is still denied -> a restart may fix it; otherwise the user pastes commands.
+
+## 2026-11-29 (evening) — complete report, Shannon output, loss curves, drone-data assessment
+
+- `docs/final_results.md` renamed to `docs/complete_report.md` (PDF `Group7_Complete_Report.pdf`, 22 pages; in `deliverables/`):
+  goals + decision table, loss curves (`docs/loss_figures.py`), Shannon, few-shot benchmark, NDVI masks + radiometry, EU drone.
+- **Shannon as output** (`scripts/shannon_check.py`, CPU, from eval.npz): predicted vs true patch H, r = 0.92 for all models;
+  SAM 3 overestimates H (+0.045 RGB, +0.056 RGBI); MAE 0.140 (RGB) vs 0.140 (RGBI, Δ −0.0004 n.s.); NDVI adapter −0.0014* but
+  control −0.0010* (adapter, not NIR); IGN NIR-R-G best (−0.0071*). NIR fixes vegetation-type confusions the index can't see.
+  **Shannon as input: decided against** (no new information beyond R+NIR; control showed hand-made indices add nothing; ~1.5 GPU-days).
+- Loss curves: clean, still sloping at the end; paired diff: RGBI ~−0.01 from step ~1500, NDVI adapter only after ~6000, control ~0;
+  NDVI adapter lowest train loss (0.359) but not best on test (hint of slight overfit; no validation loss tracked).
+- Few-shot benchmark (toy subset, preliminary): SAM 2 1-shot 0.266 < all_fg 0.293; 5-shot 0.345 (0.301); oracle 0.601; SAM 3 1-shot
+  0.334 (0.293), 34 % empty; SAM 3 5-shot incomplete (79/120). NDVI gate hurts both (SAM 2 0.266→0.206, SAM 3 0.334→0.212);
+  NDVI read-out r 0.73/0.86, local Shannon-of-NDVI read-out r 0.68/0.80.
+- EU drone candidates checked: mDRONES4rivers (Zenodo 5828865; MicaSense B,G,R,RE,NIR at 25 cm, 8 ha, 2019-2020, CC BY 4.0, NO labels)
+  and ICAERUS (github.com/ICAERUS-EU/Zenodo_Datasets; Mavic 3M vineyards etc., no land-cover masks). Pilot plan + 12-class labelling
+  scheme (FLAIR ids 1-12, 0 = unlabelled) in report section 14. **Open: the name/link of the final EU test dataset.**
+
 ## 2026-11-29 — FINAL training results (4 arms x 3 seeds, 12k steps, full test set) + IGN on the full test set
 
 - Write-up: `docs/final_results.md` -> `presentation/out/Group7_Final_Results_NIR.pdf` (figures from `docs/final_figures.py`,
