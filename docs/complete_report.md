@@ -529,6 +529,19 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
 - **Here NIR hurts.** The NIR model is 0.020 worse, and most of the loss is in trees (−0.043); buildings and low vegetation lose −0.018 and −0.017.
 - **Why: Potsdam was flown in winter.** The trees have no leaves, so on Potsdam trees and low vegetation have the same NDVI (0.178 and 0.182 on the test tiles). Our FLAIR images were all flown between May and mid-October (season check). The model learned there that "bright in NIR" means leaves, and in a leafless city that cue points the wrong way. This is the risk we flagged for the drone data (conclusion 7, section 16): **NIR that is recorded differently from training can mislead the model.**
 
+**Does rescaling the bands fix it? No.** If the problem were only *how bright* Potsdam's camera records each band, rescaling the bands to FLAIR's brightness should help. Such a rescaling needs no labels, so it would be the cheapest fix for the drone data.
+
+- **How we rescaled.** For each band, we took the mean and spread of the images of the 24 Potsdam *training* tiles, and the same of 1,000 fixed random FLAIR training patches. Then we linearly shifted and stretched every Potsdam band to FLAIR's values. We fixed this rule before looking at any result.
+- **How different the bands are.** Potsdam is darker and less contrasted in R, G and B (mean about 86–92 against 101–111 in FLAIR). Its NIR is close to FLAIR's (mean 97 against 107).
+
+| Zero-shot, 14 test tiles | mIoU | tree | Δ vs the same model, not rescaled |
+|---|---|---|---|
+| RGB, all bands rescaled | 0.681 | 0.449 | −0.0015 [−0.0043, +0.0011] |
+| RGB + NIR, only NIR rescaled | 0.663 | 0.414 | +0.0012 [−0.0008, +0.0031] |
+| RGB + NIR, all bands rescaled | 0.660 | 0.393 | −0.0022 * [−0.0037, −0.0007] |
+
+Rescaling changes nothing that matters, and the NIR model stays about 0.02 behind RGB. **The problem is not the camera's scale but the season:** leafless trees really do look like grass in NIR, and no rescaling can change that. Only local examples fix it (below). For the drone data, this means a simple rescaling is not a substitute for a few labels. It would still be worth checking once when a camera records NIR on a very different scale, which Potsdam's camera doesn't.
+
 **Few-shot fine-tuning: the setup.**
 
 - **Start model:** our FLAIR-trained model (seed 0), RGB or RGB + NIR.
@@ -539,7 +552,7 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
   - The 5 pieces include the 1 piece, and the 20 include the 5.
   - We repeat everything **3 times with different pieces** ("repetitions"), because with one labelled piece the result depends on which piece it is.
   - **RGB and RGB + NIR always get exactly the same pieces**, so their difference is paired.
-- **Third start model, plain SAM 3 with NIR,** without any FLAIR training, with the same recipe at k = 5 and 20. It tells us whether the FLAIR training is still worth anything once local labels exist.
+- **Third start model, plain SAM 3 with NIR,** without any FLAIR training, with the same recipe at k = 1, 5 and 20. It tells us whether the FLAIR training is still worth anything once local labels exist.
 - **Fixed in advance:** the 300 steps and all other settings were set before any result and not tuned on the test tiles.
 
 **Few-shot results** (14 test tiles; mean ± sd over the 3 repetitions).
@@ -550,12 +563,12 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
 |---|---|---|---|---|
 | FLAIR-trained, RGB | 0.682 | 0.764 ± 0.014 | 0.786 ± 0.006 | 0.806 ± 0.002 |
 | FLAIR-trained, RGB + NIR | 0.662 | 0.764 ± 0.015 | **0.794** ± 0.005 | 0.811 ± 0.003 |
-| Plain SAM 3, RGB + NIR (no FLAIR training) | – | not run | 0.790 ± 0.003 | **0.812** ± 0.003 |
+| Plain SAM 3, RGB + NIR (no FLAIR training) | – | 0.741 ± 0.031 | 0.790 ± 0.003 | **0.812** ± 0.003 |
 
 | Paired difference (same pieces, 3 repetitions pooled) | k = 1 | k = 5 | k = 20 |
 |---|---|---|---|
 | RGB + NIR − RGB (both FLAIR-trained) | +0.0005 [−0.0065, +0.0080] | **+0.0074** * [+0.0050, +0.0097] | **+0.0049** * [+0.0011, +0.0092] |
-| Plain SAM 3 − FLAIR-trained (both RGB + NIR) | not run | −0.0035 [−0.0091, +0.0021] | +0.0012 [−0.0031, +0.0051] |
+| Plain SAM 3 − FLAIR-trained (both RGB + NIR) | **−0.0230** * [−0.0373, −0.0123] | −0.0035 [−0.0091, +0.0021] | +0.0012 [−0.0031, +0.0051] |
 
 | IoU per class (mean of 3 repetitions) | impervious | building | low vegetation | tree | tree pixels called low vegetation |
 |---|---|---|---|---|---|
@@ -565,16 +578,17 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
 | FLAIR RGB + NIR, zero-shot | 0.762 | 0.905 | 0.579 | 0.403 | 45% |
 | FLAIR RGB + NIR, k = 1 | 0.826 | 0.906 | 0.692 | 0.633 | 18% |
 | FLAIR RGB + NIR, k = 20 | 0.865 | 0.930 | 0.741 | 0.706 | 15% |
+| Plain SAM 3 RGB + NIR, k = 1 | 0.800 | 0.878 | 0.660 | 0.628 | 20% |
 | Plain SAM 3 RGB + NIR, k = 20 | 0.864 | 0.930 | 0.743 | 0.711 | 15% |
 
 **What it means.**
 
 1. **A single labelled piece already helps a lot.** One labelled 100 m × 100 m piece raises the mIoU from 0.68 to 0.76. Most of that gain is trees (0.45 → 0.64): the model quickly learns what leafless trees look like here. With 20 pieces it reaches 0.81. Which piece is labelled matters at k = 1: the three repetitions range from 0.748 to 0.776. By k = 20 they differ by at most 0.006.
 2. **NIR turns from a handicap into a gain after a few local examples.** Zero-shot, NIR costs 0.020. With 1 labelled piece, both models are level. With 5 and 20 pieces, the NIR model is ahead by +0.0074 and +0.0049, both with intervals above zero. Once the model has seen local NIR values, it can use them again, and the gain is about as large as on FLAIR (+0.0095, section 4).
-3. **FLAIR training matters for zero-shot, not for few-shot.**
+3. **FLAIR training matters when local labels are very few.**
+   - With 1 labelled piece, plain SAM 3 is clearly behind our FLAIR-trained model: −0.0230, interval below zero. It also depends more on which piece is labelled: its three repetitions range from 0.706 to 0.762, against 0.748 to 0.773 for the FLAIR-trained RGB + NIR model on the same pieces.
    - With 5 or 20 labelled pieces, plain SAM 3 does as well as our FLAIR-trained model (−0.0035 and +0.0012, both not significant).
-   - What FLAIR training buys is a model that works **without** local labels. Plain SAM 3 can't do that: untrained, it scored 0.18 mIoU on FLAIR (technical report, section 5.1).
-   - We didn't test plain SAM 3 with 1 piece. That is where FLAIR training would most likely still help.
+   - So FLAIR training buys a model that works **without** local labels (plain SAM 3 untrained scored 0.18 mIoU on FLAIR, technical report, section 5.1) and a better, steadier start from very few labels. Its advantage is gone by 5 pieces.
 4. **For the EU drone data this gives a clear recipe:**
    - start from the FLAIR-trained **RGB + NIR** model;
    - label **at least about 5** pieces of 100 m × 100 m from the drone data;
@@ -599,7 +613,7 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
 5. **Training-free few-shot is not the way for land cover; few-shot fine-tuning is.** Exemplar-based SAM barely beats "predict everything", while the fine-tuned model reaches 0.63. For the drone data, we adapt the fine-tuned model with a few labelled images.
 6. **NDVI and Shannon belong in the model's input or output, not in hand-made masks.** NDVI rules break across campaigns; the information helps when the model learns it. Shannon diversity works well as an output indicator (r = 0.92), but it can't show the vegetation-type errors that NIR fixes.
 7. **The main risk for the drone transfer is how NIR is recorded.** On the same surface (roads), FLAIR's own flight campaigns differ about 3× in how bright NIR is relative to red, and the region with the most unusual NIR (D085_2019) is the only region where both NIR routes lost. A new drone camera will record NIR on yet another scale. Potsdam confirmed this: there, NIR cost 0.020 mIoU without local training.
-8. **A few labelled local images fix the transfer.** On Potsdam, one labelled 100 m × 100 m piece raised the mIoU from 0.68 to 0.76, and 20 pieces to 0.81. With 5 or more pieces NIR helps again, and starting from plain SAM 3 works as well as starting from our FLAIR model. **The plan for the drone data: FLAIR-trained RGB + NIR model, about 5 labelled pieces, a short fine-tune.**
+8. **A few labelled local images fix the transfer.** On Potsdam, one labelled 100 m × 100 m piece raised the mIoU from 0.68 to 0.76, and 20 pieces to 0.81. With 5 or more pieces NIR helps again, and from 5 pieces on, starting from plain SAM 3 works as well as starting from our FLAIR model (with 1 piece it is 0.023 worse). **The plan for the drone data: FLAIR-trained RGB + NIR model, about 5 labelled pieces, a short fine-tune.**
 
 ## 17. Limits
 
@@ -619,8 +633,7 @@ The confidence interval resamples whole test tiles, because the pieces of one ti
 - **Radiometry with the final runs:** repeat the region-by-region radiometry check (27 Nov update, section 5.2) with these runs, to test properly whether regions with unusual NIR lose more. It runs on CPU, no GPU needed.
 - **Find out the final EU test dataset** (name or link). It decides whether the pilot runs on mDRONES4rivers or on ICAERUS data.
 - **Drone pilot (section 14):** convert, run zero-shot, label 15–20 tiles, then few-shot fine-tuning with k = 1, 3, 5. The Potsdam test (section 15) suggests labelling at least 5 pieces of 100 m × 100 m and comparing RGB with RGB + NIR at each k; the Potsdam scripts (`scripts/potsdam_fewshot.py`) can be reused for this.
-- **Plain SAM 3 with one labelled piece:** the one Potsdam setting not yet run; it shows whether FLAIR training still helps at k = 1.
-- **NIR robustness:** random NIR brightness changes during training, or matching the drone's NIR distribution to FLAIR's, so the model copes with a new NIR scale.
+- **NIR robustness:** random NIR brightness changes during training, so the model copes with a new NIR scale. Simply rescaling the bands to FLAIR's statistics did not help on Potsdam (section 15), where the problem was the season, not the scale.
 - **Optional:** the 4th arm `rgbi_ndvi` (NIR channel *and* NDVI adapter) would complete the 2 × 2 design. Given that the adapter adds little on top of NIR as a channel, it is low priority.
 - **Presentation:** update the final deck with these results.
 

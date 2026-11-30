@@ -1,5 +1,26 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-30 (afternoon) — band matching on Potsdam, plain SAM 3 k = 1, deck rebuilt
+
+- **Label-free band matching (fixed before results):** per-band mean/sd of the 24 Potsdam TRAIN tiles' images rescaled to
+  those of 1,000 fixed random FLAIR training patches (`scripts/band_stats.py`, `potsdam_eval.py --match_*`; stats in
+  cluster `outputs/potsdam/match/`). Potsdam R,G,B means 86-92 vs FLAIR 101-111 (lower contrast); NIR 97 vs 107.
+  Zero-shot, 14 test tiles: RGB all-bands 0.6806 (Δ −0.0015 n.s.); RGBI NIR-only 0.6632 (+0.0012 n.s.); RGBI all-bands
+  0.6598 (−0.0022*). **Rescaling does not fix the NIR penalty: the cause is the season (leafless trees), not the scale.**
+- **Plain SAM 3 k = 1 (done ~14:50, 3 repetitions, GPUs 2 + 3):** 0.741 ± 0.031 (reps 0.757 / 0.706 / 0.762) vs FLAIR-RGBI
+  0.764 ± 0.015 on the same pieces; paired **−0.0230 [−0.0373, −0.0123]***. So FLAIR training helps zero-shot AND with 1
+  labelled piece (better and steadier), and its advantage is gone by k = 5. Per class at k = 1: 0.800 / 0.878 / 0.660 / 0.628
+  (impervious / building / low veg / tree); 20 % of tree pixels called low vegetation (FLAIR-RGBI: 18 %).
+  Filled into complete report section 15 + conclusion 8 (Next-steps bullet removed), deck slide 21, speaker script 21.
+- Deck has a `--public` flag (skips `team_ids.local.txt`); `deliverables/SRP_Group7_Final.pptx` is built with it
+  (checked: 0 IDs in the text). Speaker script PDF rebuilt and copied to `deliverables/`.
+- Deck: `build_deck.py` now defaults to `outputs/cluster/final_report` as the main training report; new slides 20
+  (4 arms + control + IGN) and 21 (Experiment 4, Potsdam: `fig_potsdam` from `outputs/cluster/potsdam/potsdam_report.json`);
+  conclusion + future work updated; speaker script renumbered (24 slides) and slides 1, 19, 22, 23 rewritten (slide 19's
+  examples are now the final report's D076/D071 patches). The deck in `presentation/out` and `deliverables/` was still the
+  8 Nov build before this. Keynote rendering is blocked from Claude (no Apple-events permission); `presentation/preview.py`
+  is the layout check.
+
 ## 2026-11-30 (day) — Potsdam written into the complete report
 
 - `docs/complete_report.md` section 15 (new; Conclusions/Limits/Next steps are now 16/17/18): why Potsdam, preparation,
@@ -25,14 +46,14 @@ tiles, 4 classes, 20 cm, mean ± sd over 3 repetitions (different shots; RGB and
 |---|---|---|---|---|
 | FLAIR RGB (rgb_s0) | 0.682 | 0.764 ± 0.014 | 0.786 ± 0.006 | 0.806 ± 0.002 |
 | FLAIR RGB+NIR (rgbi_s0) | 0.662 | 0.764 ± 0.015 | 0.794 ± 0.005 | 0.811 ± 0.003 |
-| plain SAM 3, RGB+NIR (no FLAIR) | – | (not run) | 0.790 ± 0.003 | 0.812 ± 0.003 |
+| plain SAM 3, RGB+NIR (no FLAIR) | – | 0.741 ± 0.031 (run 30 Nov pm) | 0.790 ± 0.003 | 0.812 ± 0.003 |
 
 - Paired RGBI − RGB: k0 −0.020 [−0.026, −0.014]*; k1 +0.0005 n.s.; **k5 +0.0074 [+0.0050, +0.0097]*; k20 +0.0049 [+0.0011, +0.0092]***
   -> NIR hurts zero-shot (winter, leafless trees: NDVI tree = grass) but helps again once a few local images are seen.
 - Trees: 0.45 (zero-shot RGB) -> 0.64 (k1) -> 0.70-0.71 (k20). Buildings ~0.92-0.93 throughout.
 - Plain SAM 3 − FLAIR-RGBI: k5 −0.0035 [−0.0091, +0.0021], k20 +0.0012 [−0.0031, +0.0051], both n.s. -> with >= 5 labelled
   pieces, FLAIR pre-training adds nothing measurable on Potsdam; its value is zero-shot (plain SAM 3 text-only was 0.18 on
-  FLAIR) and possibly k = 1 (not tested). k = 1 varies a lot with WHICH piece is labelled (0.748-0.776).
+  FLAIR) and k = 1 (−0.0230*, see the afternoon entry). k = 1 varies a lot with WHICH piece is labelled (0.748-0.776).
 - Caveats: one FLAIR seed per start model; 300 steps fixed a priori; urban winter scene, 4 merged classes.
 
 ## 2026-11-29 (late) — Potsdam: zero-shot done, few-shot batch running

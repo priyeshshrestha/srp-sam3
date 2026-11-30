@@ -1,11 +1,11 @@
 # Word-for-word speaker script
 
 Final presentation · Group 7 · Few-Shot Learning for Biodiversity Assessment
-22 slides · about 21–22 minutes · roughly 140 words per minute
+24 slides · about 24 minutes · roughly 140 words per minute
 
 How to use this script: read the plain text aloud as written. Lines in [brackets] are stage directions; don't read them. **Bold** words get a little extra stress. [PAUSE] means stop for one full breath.
 
-Numbers match the deck as built on 21 October 2026: few-shot results on the FLAIR-HUB toy subset (300 episodes, SAM 1 pending); training results (Experiment 3) on the official FLAIR-HUB split, 50,700 test patches, 12,000-step runs (4,000-step runs as comparison). If you rebuild the deck with more runs, check the numbers on slides 9, 10, 14, 18 and 20 again.
+Numbers match the deck as built on 30 November 2026: few-shot results on the FLAIR-HUB toy subset (300 episodes, SAM 1 pending); training results (Experiment 3) on the official FLAIR-HUB split, 50,700 test patches, 12,000-step runs, 4 arms × 3 seeds, plus IGN's published models (4,000-step runs as comparison); Experiment 4 on ISPRS Potsdam (14 official test tiles). If you rebuild the deck with more runs, check the numbers on slides 9, 10, 14, 18, 20, 21 and 22 again.
 
 ## 1 · Title · 0:00
 
@@ -13,9 +13,9 @@ Numbers match the deck as built on 21 October 2026: few-shot results on the FLAI
 
 Good morning, everyone. We are Group 7, and this is the final presentation of our project on few-shot learning for biodiversity assessment.
 
-Last time, we showed you our baselines on LoveDA. Today, we want to show you three things. First, why we changed our dataset. Second, a controlled comparison of three generations of the Segment Anything Model: SAM 1, SAM 2 and SAM 3. And third, what near-infrared light can add on top of the segmentation.
+Last time, we showed you our baselines on LoveDA. Today, we want to show you four things. First, why we changed our dataset. Second, a controlled comparison of three generations of the Segment Anything Model, used without any training. Third, what happens when we **train** SAM 3 with near-infrared light. And fourth, how that model does on completely new data, with only a few labels.
 
-One thing to keep in mind for the whole talk: **nothing you see today was trained.** Every model is frozen. [PAUSE]
+One thing to keep in mind: the first two experiments are **training-free**. Every model there is frozen. Training starts with Experiment 3. [PAUSE]
 
 [Click.]
 
@@ -291,21 +291,61 @@ And it lands exactly where ecology says it should. **Coniferous forest gains alm
 
 ## 19 · Experiment 3: where NIR helps and hurts · 19:00
 
-Two examples, chosen automatically: the test patch where near-infrared helped most, and where it hurt most.
+Two examples, chosen automatically by a fixed rule: the test patch where near-infrared helped most, and where it hurt most.
 
 [Point to the top row.]
 
-At the top, a meadow with trees. The RGB model calls the whole meadow cropland. With near-infrared, it correctly sees grassland. In the false-colour image you can see why: the meadow reflects near-infrared differently.
+At the top, a field next to a group of trees. The label says agricultural land. In the colour image it looks like bare earth, so the RGB model calls it **plowed land**. The model with near-infrared gets it right. In the false-colour image you can see why: the field reflects near-infrared, so something is growing there.
 
 [Point to the bottom row.]
 
-At the bottom, the opposite. A plowed field next to a crop field. RGB gets it right; with near-infrared, the model merges the plowed field into the crop.
+At the bottom, the opposite: a plowed field, which the RGB model gets right, while the near-infrared model calls it crop. But look at the last column. [PAUSE] The control model, which **never sees near-infrared**, makes exactly the same mistake. So this is ordinary variation between two similar classes, not damage done by near-infrared.
 
-Single patches always exaggerate. [PAUSE] The evidence is the table on the previous slide.
+Single patches always exaggerate. The evidence is the aggregate.
 
 [Click.]
 
-## 20 · Conclusion · 19:40
+## 20 · Experiment 3: is it the NIR, or the extra adapter? · 19:40
+
+We also tested a second way to add near-infrared, the idea from the VegSAM paper: compute NDVI and feed it through a small adapter inside every transformer block.
+
+[Point to the table.]
+
+That adapter adds two point four million parameters. So if it helps, is that the near-infrared, or just a bigger model? To find out, we built a **control**: the same adapter, the same size, the same starting weights, but fed an index made only from visible colours. **No near-infrared at all.**
+
+[Point to the first bullet.]
+
+The control gains **nothing**: minus 0.0002. The NDVI adapter gains plus 0.008. [PAUSE] So the gain is the near-infrared information itself, not the extra parameters.
+
+And the simple route is the best one: near-infrared as a fourth input channel is slightly better than the adapter, and much steadier across seeds.
+
+[Point to the last bullet.]
+
+Finally, we ran IGN's own published FLAIR-HUB models, the specialists built for this data, on exactly our test set. Our SAM 3 with near-infrared is 0.006 behind over all twelve classes, and **ahead** on the vegetation and water classes. With a quarter of their training data.
+
+[Click.]
+
+## 21 · Experiment 4: new data, ISPRS Potsdam · 21:00
+
+We don't have the EU drone data yet. So we took the closest public dataset that has labels: **ISPRS Potsdam**. Red, green, blue and near-infrared, very high resolution, a German city. And flown in **winter**.
+
+[Point to the start of the green line, at zero.]
+
+First, our FLAIR model as it is, without any Potsdam labels: 0.68. Buildings and roads work. Trees do not. And here near-infrared **hurts**: the trees have no leaves, so in near-infrared they look like grass. We also tried simply rescaling Potsdam's bands to FLAIR's brightness. That did not help. It is not a calibration problem; leafless trees really are different.
+
+[Follow the lines to the right.]
+
+Then we fine-tuned on a few labelled pieces of Potsdam, each a hundred by a hundred metres. **One piece** lifts the model to 0.76. Twenty pieces, to 0.81. And from five pieces on, near-infrared **helps again**.
+
+[Point to the light-green dashed line.]
+
+Plain SAM 3, without our FLAIR training, starts lower: with one labelled piece it is about two points behind, and it depends more on which piece you pick. From five pieces on, it catches up. So FLAIR training is what makes the model work **without** local labels, or with very few. [PAUSE]
+
+For the drone data, that gives a clear recipe: our near-infrared model, about five labelled pieces, and a short fine-tune.
+
+[Click.]
+
+## 22 · Conclusion · 22:15
 
 Let me bring it together.
 
@@ -313,27 +353,29 @@ One. On identical test cases from different regions, without training, **SAM 3 b
 
 Two. Near-infrared after segmentation is good for **measuring** vegetation, but as a hard filter it hurts.
 
-Three. **Training changes everything**: SAM 3 goes from 0.18 to 0.62 on unseen regions. And near-infrared **inside** the trained model adds a small but consistent gain, mostly for vegetation, with coniferous forest gaining the most.
+Three. **Training changes everything**: SAM 3 goes from 0.18 to 0.62 on unseen regions. And near-infrared **inside** the trained model adds a small but consistent gain, mostly for vegetation, with coniferous forest gaining the most. The control shows the gain is the near-infrared itself.
 
-And four. Everything uses only RGB and near-infrared, no height. [PAUSE] So it transfers directly to the EU drone sensor, which has near-infrared.
+Four. On new data, a **few local labels** make the difference: on Potsdam, from 0.68 to 0.81, and near-infrared helps again once the model has seen local examples.
+
+And five. Everything uses only RGB and near-infrared, no height. [PAUSE] So it transfers directly to the EU drone sensor, which has near-infrared.
 
 Our limits: the few-shot comparison ran on a small subset, and SAM 1 is still pending.
 
 [Click.]
 
-## 21 · Future work: the EU drone data · 20:30
+## 23 · Future work: the EU drone data · 23:00
 
 For the last phase, four steps.
 
 [Point to each box.]
 
-Bring in the EU drone data with the same colour-channel check. Run few-shot SAM 3 where we have only a handful of labels. Then fine-tune our FLAIR-trained near-infrared model with the few EU labels we have. And measure vegetation and diversity per habitat and per country.
+Bring in the EU drone data with the same colour-channel check. Label a few pieces, about five of a hundred by a hundred metres, as Potsdam suggests. Fine-tune our FLAIR-trained near-infrared model on them. And measure vegetation and diversity per habitat and per country.
 
-The open question is whether a model trained in France carries over to habitats in other countries. And our biggest risk is simple: **we still do not have access to the EU drone data.**
+The open question is whether the Potsdam lesson holds for EU habitats at drone resolution, and how differently the drone camera records near-infrared. And our biggest risk is simple: **we still do not have access to the EU drone data.**
 
 [Click.]
 
-## 22 · References · 21:15
+## 24 · References · 23:45
 
 These are our main sources: the SAM papers, the few-shot method by Tsai and colleagues, VegSAM, LoRA, and the FLAIR datasets from IGN.
 

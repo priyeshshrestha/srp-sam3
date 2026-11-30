@@ -216,9 +216,12 @@ TEAM = ["Ali Eralp Sen", "Awais Ali", "Naman Sethi", "Priyesh Shrestha", "Samir 
 TEAM_IDS_FILE = os.path.join(HERE, "team_ids.local.txt")
 
 
+PUBLIC = False                      # --public: never read the IDs (copy for the public repo's deliverables/)
+
+
 def team_lines():
     ids = {}
-    if os.path.exists(TEAM_IDS_FILE):
+    if not PUBLIC and os.path.exists(TEAM_IDS_FILE):
         for line in open(TEAM_IDS_FILE, encoding="utf-8"):
             if ":" in line:
                 name, sid = line.split(":", 1)
@@ -307,6 +310,40 @@ def fig_train_delta(tr, out):
     ax.set_xlabel("Δ IoU  (RGB+NIR − RGB), 95 % CI", fontsize=8)
     ax.tick_params(axis="x", labelsize=7.5)
     ax.spines[["top", "right"]].set_visible(False)
+    fig.tight_layout()
+    return save(fig, out)
+
+
+def fig_potsdam(pj, out):
+    """ISPRS Potsdam: mIoU against the number of labelled pieces k (k = 0 = FLAIR model, no Potsdam training),
+    from scripts/potsdam_report.py's potsdam_report.json. Small dots: single repetitions; line: their mean."""
+    starts = [("rgb_s0", "rgb", "FLAIR-trained, RGB", "#7d7d7d", "-"),
+              ("rgbi_s0", "rgbi", "FLAIR-trained, RGB + NIR", "#2a4d38", "-"),
+              ("sam3_base_rgbi", None, "plain SAM 3, RGB + NIR", "#8fb39a", "--")]
+    fs = pj["fewshot"]
+    ks = sorted({int(k) for s in starts for k, v in fs.get(s[0], {}).items() if v})
+    xs = [0] + ks
+    pos = {k: i for i, k in enumerate(xs)}
+    fig, ax = plt.subplots(figsize=(4.7, 3.2))
+    for n, (init, ch, name, col, ls) in enumerate(starts):
+        z0 = pj["zeroshot"].get(f"20cm_{ch}_s0") if ch else None
+        px, py = ([0], [z0["test"]]) if z0 else ([], [])
+        for k in ks:
+            v = fs.get(init, {}).get(str(k), [])
+            if v:
+                ax.scatter([pos[k] + (n - 1) * 0.07] * len(v), v, s=10, color=col, alpha=0.45, zorder=3)
+                px.append(pos[k])
+                py.append(float(np.mean(v)))
+        if px:
+            ax.plot(px, py, color=col, lw=2, ls=ls, marker="o", ms=4, label=name, zorder=4)
+    ax.set_xticks(range(len(xs)), ["0\n(no labels)"] + [str(k) for k in ks], fontsize=8)
+    ax.set_xlabel("labelled Potsdam pieces (100 m × 100 m) used for fine-tuning", fontsize=8)
+    ax.set_ylabel("mIoU, 14 test tiles (4 classes)", fontsize=8)
+    ax.tick_params(axis="y", labelsize=7.5)
+    ax.grid(axis="y", color="#e6e6e6", lw=0.8)
+    ax.set_axisbelow(True)
+    ax.spines[["top", "right"]].set_visible(False)
+    ax.legend(frameon=False, fontsize=7.5, loc="lower right")
     fig.tight_layout()
     return save(fig, out)
 
@@ -735,7 +772,7 @@ def fmt(v, d=3):
     return "—" if v is None or (isinstance(v, float) and not np.isfinite(v)) else f"{v:.{d}f}"
 
 
-def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None):
+def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None, pots: dict = None):
     D = Deck()
     tr = tr if tr is not None and tr.ok else None
     has3, has2, has1 = "sam3" in res.models, "sam2" in res.models, "sam1" in res.models
@@ -1233,6 +1270,84 @@ def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None):
                  "multi-class patches; single patches exaggerate — the evidence is the aggregate.",
                  size=8, colour=GREY, italic=True)
 
+    # ---------------------------------------------------------------- Experiment 3: NIR or adapter? (+ IGN)
+    arms4 = tr is not None and "delta_rgbndvi_minus_rgbngrdi" in tr.s
+    if arms4:
+        ign_p = os.path.join(tr.dir, "ign_comparison.json")
+        ign = json.load(open(ign_p)) if os.path.exists(ign_p) else None
+        s = D.slide("Experiment 3 — is it the NIR, or the extra adapter?",
+                    notes="Four arms x 3 seeds on the full official test set, plus IGN's published FLAIR-HUB models.")
+
+        def ci(dd):
+            return (f"{dd['delta']:+.4f} [{dd['ci95'][0]:+.4f}, {dd['ci95'][1]:+.4f}]"
+                    + ("" if dd["significant"] else " n.s."))
+        rows = [["Model (3 seeds each)", "mIoU", "Δ vs RGB, 95 % CI"],
+                ["RGB", f"{tr.stats('rgb')[0]:.4f}", "—"],
+                ["+ visible-index adapter (no NIR)", f"{tr.stats('rgb_ngrdi')[0]:.4f}", ci(tr.s["delta_rgbngrdi_minus_rgb"])],
+                ["+ NDVI adapter (VegSAM-style)", f"{tr.stats('rgb_ndvi')[0]:.4f}", ci(tr.s["delta_rgbndvi_minus_rgb"])],
+                ["+ NIR as 4th channel", f"{tr.stats('rgbi')[0]:.4f}", ci(tr.s["delta_rgbi_minus_rgb"])]]
+        if ign:
+            rows += [["IGN Swin-B UPerNet, RGB", f"{ign['models']['IGN RGB']['miou']:.4f}", "reference"],
+                     ["IGN Swin-B UPerNet, NIR-R-G", f"{ign['models']['IGN IRG']['miou']:.4f}", "reference"]]
+        table(s, 0.5, 1.15, [2.25, 0.75, 1.75], rows, size=8.5, row_h=0.3, bold_cells={(4, 0), (4, 1), (4, 2)})
+        dn = tr.s["delta_rgbndvi_minus_rgbngrdi"]
+        dc = tr.s["delta_rgbndvi_minus_rgbi"]
+        sd_i = tr.stats("rgbi")[1]
+        obs = [f"**Control:** the same adapter fed a visible-only index gains nothing "
+               f"({tr.s['delta_rgbngrdi_minus_rgb']['delta']:+.4f}). With NDVI it gains **{dn['delta']:+.4f}** "
+               f"[{dn['ci95'][0]:+.4f}, {dn['ci95'][1]:+.4f}] over the control → the gain is the **NIR information**, "
+               "not the extra parameters.",
+               f"**Simplest route is best:** NIR as a 4th channel beats the NDVI adapter by {-dc['delta']:.4f} "
+               f"[{-dc['ci95'][1]:.4f}, {-dc['ci95'][0]:.4f}] and is steadier (seed sd {sd_i:.4f})."]
+        if ign:
+            p = ign["pairs"]["SAM3 RGBI - IGN IRG"]
+            obs.append(f"**Against IGN's specialist** (4× our training data): {p['delta']:+.4f} over 12 classes, "
+                       f"**{p['subset']['delta']:+.4f}** on the vegetation and water classes "
+                       f"[{p['subset']['ci95'][0]:+.4f}, {p['subset']['ci95'][1]:+.4f}].")
+        text(s, 5.35, 1.15, 4.15, 3.9, obs, size=10, bullets=True, spacing=6)
+        text(s, 0.5, 3.45, 4.75, 1.6,
+             "Same images, order, augmentations, prompts and starting weights in every arm of a seed; "
+             f"{tr.s['n_test']:,} test images from 16 unseen regions (IGN's official test set). "
+             "Paired bootstrap CI over test images, seeds pooled.", size=8, colour=GREY, italic=True)
+
+    # ---------------------------------------------------------------- Experiment 4: ISPRS Potsdam
+    if pots is not None and pots.get("fewshot", {}).get("rgbi_s0"):
+        fs, zsd = pots["fewshot"], pots["zeroshot"]
+        pp = fig_potsdam(pots, os.path.join(figdir, "potsdam_fewshot.png"))
+        s = D.slide("Experiment 4 — new data: ISPRS Potsdam",
+                    notes="ISPRS Potsdam as the closest public labelled stand-in for the EU drone data.")
+        picture(s, pp, 0.4, 1.1, w=4.75)
+        mean = lambda init, k: float(np.mean(fs[init][str(k)]))          # noqa: E731
+        z_rgb, z_nir, dz = zsd["20cm_rgb_s0"]["test"], zsd["20cm_rgbi_s0"]["test"], zsd["delta_20cm_s0_14"]
+        ks = sorted(int(k) for k, v in fs["rgbi_s0"].items() if v)
+        obs = ["Potsdam, Germany: R, G, B, NIR, 5 cm → 20 cm; official 14 test tiles; 4 classes; **flown in winter**.",
+               f"**No Potsdam labels:** RGB {z_rgb:.3f}; NIR **hurts** ({dz['delta']:+.3f} [{dz['ci95'][0]:+.3f}, "
+               f"{dz['ci95'][1]:+.3f}]) — leafless trees look like grass in NIR."]
+        obs.append(f"**One labelled 100 m piece:** {mean('rgbi_s0', ks[0]):.2f}; **{ks[-1]} pieces:** "
+                   f"{mean('rgbi_s0', ks[-1]):.2f}. Trees {zsd['20cm_rgb_s0']['iou_test']['tree']:.2f} → "
+                   f"{pots['fewshot_iou'][f'rgbi_s0_k{ks[-1]}']['tree']:.2f}.")
+        dk = [(k, fs.get(f"delta_rgbi_s0_minus_rgb_s0_k{k}")) for k in ks]
+        obs.append("**NIR after local fine-tuning:** " + ", ".join(
+            f"k = {k}: {d['delta']:+.4f}{'*' if d['significant'] else ' (n.s.)'}" for k, d in dk if d) + ".")
+        db = [(k, fs.get(f"delta_sam3_base_rgbi_minus_rgbi_s0_k{k}")) for k in ks]
+        db = [(k, d) for k, d in db if d]
+        if db:
+            hurt = [k for k, d in db if d["significant"] and d["delta"] < 0]
+            obs.append("**Plain SAM 3 (no FLAIR training) − FLAIR start:** " + ", ".join(
+                f"k = {k}: {d['delta']:+.4f}{'*' if d['significant'] else ' (n.s.)'}" for k, d in db)
+                + (f" → FLAIR training helps **without** labels and with "
+                   f"{'1 labelled piece' if max(hurt) == 1 else f'up to {max(hurt)} labelled pieces'}." if hurt else
+                   " → FLAIR training is what works **without** labels."))
+        for key, m in sorted(pots.get("zeroshot_matched", {}).items()):
+            d = m.get("delta_vs_rgbi_unmatched") if "_rgbi_" in key else None
+            if d and key.endswith("_nir"):
+                obs.append(f"Rescaling Potsdam's NIR to FLAIR's statistics (no labels): {d['delta']:+.4f}"
+                           f"{'*' if d['significant'] else ' n.s.'} vs unscaled.")
+        text(s, 5.3, 1.1, 4.25, 4.0, obs, size=9.5, bullets=True, spacing=4)
+        text(s, 0.5, 4.55, 4.6, 0.6, "* 95 % CI (bootstrap over whole test tiles) excludes 0. Dots: 3 repetitions "
+             "with different labelled pieces; RGB and RGB + NIR always get the same pieces.", size=7.5, colour=GREY,
+             italic=True)
+
     # ---------------------------------------------------------------- 18 conclusion
     s = D.slide("Conclusion", notes="Summary of what the evidence supports, and what it does not.")
     concl = [f"**FLAIR** made the ecological question testable: NIR, 0.2 m, European landscapes, {doms} domains in our set."]
@@ -1268,18 +1383,29 @@ def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None):
                       else f"Fine-tuned SAM 3 reaches **{m_rgb:.3f}** on unseen domains; ")
                      + f"NIR **inside** the trained model adds **{tr.d['delta']:+.4f}** "
                      f"[{tr.d['ci95'][0]:+.4f}, {tr.d['ci95'][1]:+.4f}] — small but consistent, mostly vegetation "
-                     f"({CLASS_SHORT[int(top['class_id'])].lower()} {top['delta_pooled']:+.3f}).")
+                     f"({CLASS_SHORT[int(top['class_id'])].lower()} {top['delta_pooled']:+.3f})"
+                     + (f"; a no-NIR adapter control gains nothing ({tr.s['delta_rgbngrdi_minus_rgb']['delta']:+.4f}), "
+                        "so the gain is the NIR information." if "delta_rgbngrdi_minus_rgb" in tr.s else "."))
+    if pots is not None and pots.get("fewshot", {}).get("rgbi_s0"):
+        fs = pots["fewshot"]
+        kmax = max(int(k) for k, v in fs["rgbi_s0"].items() if v)
+        concl.append(f"**New data (Potsdam, winter):** {pots['zeroshot']['20cm_rgb_s0']['test']:.2f} with no local "
+                     f"labels (NIR hurts), **{float(np.mean(fs['rgbi_s0'][str(kmax)])):.2f}** with {kmax} labelled "
+                     "100 m pieces (NIR helps).")
     concl.append("Everything uses RGB + NIR only — no elevation — so it transfers to the EU UAV sensor.")
     if pending:
         concl.append(f"Pending: {', '.join(pending)} (cluster run)" + ("." if tr is not None else
                      ", full FLAIR test domains, adaptive SAM 3."))
-    text(s, 0.5, 1.2, 9, 3.9, concl, size=11.5, bullets=True, spacing=7)
+    text(s, 0.5, 1.2, 9, 3.9, concl, size=11.5 if len(concl) <= 9 else 10.5, bullets=True,
+         spacing=7 if len(concl) <= 9 else 4)
 
     # ---------------------------------------------------------------- 19 future work
     s = D.slide("Future work — last phase: the EU UAV data",
                 notes="The pipeline is dataset-agnostic: new data needs a loader, a band check and an episode file.")
+    has_p = pots is not None and pots.get("fewshot", {}).get("rgbi_s0")
     steps = [("1", "Ingest + verify", "PT · DE · UK · AT;\nband-order check"),
-             ("2", "Few-shot SAM 3", "K ∈ {1, 5} labelled\ntiles per habitat"),
+             (("2", "Label a few pieces", "~5 pieces of\n100 m × 100 m") if has_p else
+              ("2", "Few-shot SAM 3", "K ∈ {1, 5} labelled\ntiles per habitat")),
              (("3", "Fine-tune with NIR", "FLAIR-trained SAM 3\n+ few EU labels") if tr is not None else
               ("3", "Adaptive SAM 3", "NDVI adapter + LoRA,\nbase → novel classes")),
              ("4", "Ecological read-out", "NDVI, cover, Shannon\nper habitat + country")]
@@ -1291,8 +1417,10 @@ def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None):
             arrow(s, x - 0.3, 1.92, x, 1.92)
     text(s, 0.5, 2.9, 4.4, 0.3, "**Open questions**", size=12)
     text(s, 0.5, 3.25, 4.4, 1.9, [
-        "Do FLAIR supports transfer to EU habitats, or must supports come from the same country?",
-        "How different is the UAV NIR response from FLAIR's (NDVI calibration)?",
+        ("Potsdam says: label a few local pieces — does that hold for EU habitats and drone resolution?" if has_p else
+         "Do FLAIR supports transfer to EU habitats, or must supports come from the same country?"),
+        "How different is the UAV NIR response from FLAIR's (NDVI calibration)?"
+        + (" Without local labels, NIR can mislead (Potsdam, winter)." if has_p else ""),
         "Sites without NIR: RGB-only fallback."], size=10, bullets=True, spacing=3)
     text(s, 5.1, 2.9, 4.4, 0.3, "**Risks**", size=12)
     text(s, 5.1, 3.25, 4.4, 1.9, [
@@ -1331,11 +1459,16 @@ def main():
     ap.add_argument("--runs_dir", default="outputs/runs")
     ap.add_argument("--ndvi_dir", default="outputs/ndvi")
     ap.add_argument("--train_dir", default="outputs/train", help="run_train.sh outputs (report/ inside)")
-    ap.add_argument("--train_main_report", default="outputs/long_report",
+    ap.add_argument("--potsdam_report", default="outputs/cluster/potsdam",
+                    help="folder with scripts/potsdam_report.py's potsdam_report.json (Experiment 4 slide if present)")
+    ap.add_argument("--train_main_report", default="outputs/cluster/final_report",
                     help="report to present as the main training result if it exists (the 12,000-step runs); "
                          "the --train_dir report is then shown as the shorter-training comparison")
     ap.add_argument("--out", default="presentation/out/SRP_Group7_Final.pptx")
+    ap.add_argument("--public", action="store_true", help="leave student IDs off the title slide (for deliverables/)")
     args = ap.parse_args()
+    global PUBLIC
+    PUBLIC = args.public
     res = Results(args.root, args.episodes, args.runs_dir, args.ndvi_dir)
     if not res.models:
         sys.exit("No finished 1-shot runs matching the episodes file; run `bash run.sh` first.")
@@ -1350,7 +1483,10 @@ def main():
     print("training experiment:", "included" if tr.ok else f"no report in {args.train_dir}/report (proposal slide instead)")
     if tr.ok and "n_train" not in tr.setup:
         print(f"  note: training-set size unknown (copy {args.train_dir}/split.json from the cluster, or re-run the report)")
-    n = build(res, os.path.join(os.path.dirname(os.path.abspath(args.out)), "fig"), args.out, tr)
+    pj = os.path.join(args.potsdam_report, "potsdam_report.json")
+    pots = json.load(open(pj)) if args.potsdam_report and os.path.exists(pj) else None
+    print("Potsdam experiment:", "included" if pots else f"no {pj}")
+    n = build(res, os.path.join(HERE, "out", "fig"), args.out, tr, pots)
     print(f"wrote {args.out} ({n} slides)")
 
 

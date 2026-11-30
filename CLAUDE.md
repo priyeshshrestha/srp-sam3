@@ -34,7 +34,8 @@ python tests/test_ign.py
 python scripts/potsdam_prepare.py --raw ~/potsdam_raw --factor 4 --out ~/potsdam_20cm
 python scripts/potsdam_eval.py --run $T/runs/rgbi_s0 --data ~/potsdam_20cm --out <dir>/zeroshot_20cm/rgbi_s0
 python scripts/potsdam_fewshot.py --init_run $T/runs/rgbi_s0 --data ~/potsdam_20cm --k 5 --rep 0 --out <dir>/fewshot/rgbi_k5_r0   # or --init_base rgbi
-python scripts/potsdam_report.py --zeroshot <dir>/zeroshot_20cm --fewshot <dir>/fewshot --out <dir>/report;  python tests/test_potsdam.py
+python scripts/potsdam_report.py --zeroshot <dir>/zeroshot_20cm [<dir>/zeroshot_20cm_matched] --fewshot <dir>/fewshot --out <dir>/report;  python tests/test_potsdam.py
+# label-free band matching: band_stats.py (FLAIR train sample / Potsdam train tiles) -> potsdam_eval.py --match_src --match_dst --match_bands nir|all
 python scripts/radiometry_check.py --split $T/split.json --root $FLAIR_DATA_DIR --band_order rgb --out $T/radiometry --dates $T/season/patch_dates.json --runs $T/runs/rgb_s0 $T/runs/rgbi_s0   # campaign colour differences per class/domain (CPU) vs per-domain results
 ```
 
@@ -62,7 +63,8 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
   (upper bound, never a method); `text` is SAM 3 with a fixed class phrase (`CLASS_PHRASES`, chosen
   before any result). 5-shot uses `supports[:5]` of the same episodes, so 1- and 5-shot stay paired.
 - **The deck contains no typed-in results.** `presentation/build_deck.py` computes every number, chart
-  and prediction image from `outputs/runs`, `outputs/ndvi` and `outputs/train/report` (training experiment); only the recap numbers (previous
+  and prediction image from `outputs/runs`, `outputs/ndvi`, `outputs/train/report` (4,000-step comparison),
+  `outputs/cluster/final_report` (12,000-step 4 arms + IGN) and `outputs/cluster/potsdam` (Experiment 4); only the recap numbers (previous
   presentation) and cited literature facts are fixed text. Do not add invented or placeholder results.
 - **Training: RGB and RGBI runs differ ONLY in the input channels.** Same seed -> same images, augmentations,
   prompts (`rng([seed, item])` in `train/data.py`) and same LoRA init; NIR filters start at zero (= exactly
@@ -102,7 +104,7 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
 | `scripts/eval_ign.py`, `compare_ign.py` | IGN's published Swin-B UPerNet models (`IGNF/FLAIR-HUB_LC-A_{RGB,IR}_swinbase-upernet`, etalab-2.0) as a reference on our test subset; argmax restricted to our 12 classes; strict weight loading; output identical to IGN's own code (diff 0.0); `compare_ign.py` = paired bootstrap vs our runs |
 | `scripts/train_sam3.py`, `eval_sam3.py`, `train_report.py`, `gpu_queue.py`, `make_split.py` | Training-experiment stages; `season_check.py` (acquisition dates, NDVI vs season); `shannon_check.py` (Shannon diversity of predicted vs true class shares per test patch, from eval.npz; no GPU); `radiometry_check.py` (per-domain class colours: between/within-domain sd, radiometric distance vs per-domain mIoU) |
 | `docs/complete_report.md`, `docs/final_figures.py`, `docs/loss_figures.py` | **The complete report** (goals + decisions, 4 arms x 3 seeds + IGN, loss curves, Shannon, few-shot benchmark, NDVI masks, EU drone plan + labelling scheme, ISPRS Potsdam zero-/few-shot); figures computed from `outputs/cluster/final_report/*.json`, `outputs/cluster/potsdam/potsdam_report.json` and the runs' `train_log.jsonl`; PDF `Group7_Complete_Report.pdf` |
-| `datasets/potsdam.py`, `scripts/potsdam_{prepare,eval,fewshot,report}.py` | ISPRS Potsdam as a labelled R,G,B,NIR test outside FLAIR: official 24/14 tile split, 4 scored classes (car/clutter ignored), FLAIR->Potsdam class merge and Potsdam->FLAIR few-shot targets **fixed before any result**, NIR band check; few-shot = short fine-tune from a FLAIR run (or plain SAM 3) on k nested 100 m pieces, RGB and RGBI get identical pieces; CIs resample whole tiles. Figure: `docs/potsdam_figures.py` (complete report section 15). **Potsdam is leaf-off (winter).** |
+| `datasets/potsdam.py`, `scripts/potsdam_{prepare,eval,fewshot,report}.py` | ISPRS Potsdam as a labelled R,G,B,NIR test outside FLAIR: official 24/14 tile split, 4 scored classes (car/clutter ignored), FLAIR->Potsdam class merge and Potsdam->FLAIR few-shot targets **fixed before any result**, NIR band check; few-shot = short fine-tune from a FLAIR run (or plain SAM 3) on k nested 100 m pieces, RGB and RGBI get identical pieces; CIs resample whole tiles. Figure: `docs/potsdam_figures.py` (complete report section 15). `scripts/band_stats.py` + `potsdam_eval.py --match_*` = label-free per-band rescaling to FLAIR statistics (did not help: the problem is season, not scale). **Potsdam is leaf-off (winter).** |
 | `docs/model_explained.md`, `docs/model_figures.py` | In-depth model explainer (layers, LoRA, NIR conv, semantic head, why 16 M, how updates work) + its diagrams; PDF via `docs/md_to_pdf.py` (`{full}` after an image = full width) |
 | `presentation/build_deck.py` | Builds the final deck (template of the previous presentation) **only from real runs**; `render_keynote.sh` exports .key/.pdf/PNGs |
 | `deliverables/` | Tracked snapshots of the built PDFs + deck (from the git-ignored `presentation/out/`). The deck's title slide gets student IDs from `team_ids.local.txt`: **strip them before copying it here** (public repo) |

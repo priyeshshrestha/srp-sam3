@@ -102,7 +102,7 @@ def main():
     if zsm:
         lines += ["## Zero-shot with label-free band matching (Potsdam band statistics rescaled to FLAIR's)", "",
                   "| resolution | model | matched bands | mIoU, 14 test tiles | " + " | ".join(names)
-                  + " | Δ vs same model unmatched | Δ vs RGB unmatched |", "|---" * (5 + len(names)) + "|"]
+                  + " | Δ vs same model unmatched | Δ vs RGB unmatched |", "|---" * (6 + len(names)) + "|"]
         res["zeroshot_matched"] = {}
         for (res_cm, ch, seed, mb), (meta, conf, tiles) in sorted(zsm.items()):
             m = np.isin(tiles, TEST_TILES)
