@@ -36,6 +36,9 @@ CLASS_HEX = {1: "#db0e9a", 2: "#938e7b", 3: "#f80c00", 4: "#a97101", 5: "#1553ae
 def load(run_dir):
     with open(os.path.join(run_dir, "eval.json")) as fh:
         meta = json.load(fh)
+    if meta.get("nir_scale", 1.0) != 1.0:
+        sys.exit(f"ERROR: {run_dir} is a NIR stress-test evaluation (nir_scale {meta['nir_scale']}); "
+                 "use scripts/nir_stress_report.py for those")
     z = np.load(os.path.join(run_dir, "eval.npz"), allow_pickle=False)
     return {"dir": run_dir, "meta": meta, "conf": z["conf"], "rels": [str(r) for r in z["rels"]],
             "split_sha": str(z["split_sha"]), "name": os.path.basename(os.path.normpath(run_dir))}
@@ -134,7 +137,7 @@ def main():
 
     zs = [r for r in runs if r["meta"]["zero_shot"]]
     by = {ch: {r["meta"]["seed"]: r for r in runs if not r["meta"]["zero_shot"] and r["meta"]["channels"] == ch}
-          for ch in ("rgb", "rgbi", "rgbi_ndvi", "rgb_ndvi", "rgb_ngrdi")}
+          for ch in ("rgb", "rgbi", "rgbi_ndvi", "rgb_ndvi", "rgb_ngrdi", "rgbi_nirjit")}
     seeds = sorted(set(by["rgb"]) & set(by["rgbi"]))
     setup = training_setup(a.split, runs)
     prio = setup.get("focus_priority") or []            # classes the training focused on (empty = no focus)
@@ -162,7 +165,8 @@ def main():
                      + (f" {miou_subset(r['conf'].sum(0), prio):.4f} |" if prio else ""))
     for ch, label in (("rgb", "RGB"), ("rgb_ndvi", "RGB + NDVI adapter (VegSAM-style, NIR only via adapter)"),
                       ("rgb_ngrdi", "RGB + visible-index adapter (control: (G-R)/(G+R), no NIR)"),
-                      ("rgbi", "RGB+NIR"), ("rgbi_ndvi", "RGB+NIR+NDVI adapter")):
+                      ("rgbi", "RGB+NIR"), ("rgbi_ndvi", "RGB+NIR+NDVI adapter"),
+                      ("rgbi_nirjit", "RGB+NIR, random NIR brightness in training (x0.6-x1.6)")):
         rs = [by[ch][s] for s in sorted(by[ch])]
         mean, sd, ms = cond_stats(rs)
         if rs:
@@ -203,9 +207,13 @@ def main():
                   "delta_rgbngrdi_minus_rgb", "RGB", "RGB+visible-index adapter"),
                  ("rgb_ngrdi", "rgb_ndvi", "Does the NIR information matter? NDVI vs a visible-only index through the SAME "
                   "adapter (paired; positive = the gain comes from NIR, not from the adapter's capacity)",
-                  "delta_rgbndvi_minus_rgbngrdi", "RGB+visible-index adapter", "RGB+NDVI adapter")]
+                  "delta_rgbndvi_minus_rgbngrdi", "RGB+visible-index adapter", "RGB+NDVI adapter"),
+                 ("rgbi", "rgbi_nirjit", "Does random NIR brightness during training cost anything on normal test images? "
+                  "(paired: identical images, order, prompts and init; only the NIR gain differs)",
+                  "delta_nirjit_minus_rgbi", "RGB+NIR", "RGB+NIR, NIR-brightness augmentation")]
         names = {"rgbi_ndvi": "RGB+NIR+NDVI adapter", "rgb_ndvi": "RGB + NDVI adapter (VegSAM-style)",
-                 "rgb_ngrdi": "RGB + visible-index adapter (control)"}
+                 "rgb_ngrdi": "RGB + visible-index adapter (control)",
+                 "rgbi_nirjit": "RGB+NIR, NIR-brightness augmentation"}
         for base, arm, title, key, lb, la in PAIRS:
             sp = sorted(set(by[base]) & set(by[arm]))
             if not sp:

@@ -1,6 +1,6 @@
 # Word-for-word speaker script
 
-Final presentation · Group 7 · Few-Shot Learning for Biodiversity Assessment
+Final presentation · Group 7 · Few-Shot Habitat Mapping for Biodiversity Monitoring: Adapting SAM 3 with Near-Infrared to New Aerial and Drone Imagery
 24 slides · about 24 minutes · roughly 140 words per minute
 
 How to use this script: read the plain text aloud as written. Lines in [brackets] are stage directions; don't read them. **Bold** words get a little extra stress. [PAUSE] means stop for one full breath.
@@ -11,7 +11,7 @@ Numbers match the deck as built on 30 November 2026: few-shot results on the FLA
 
 [Stand still, look at the audience, wait two seconds before speaking.]
 
-Good morning, everyone. We are Group 7, and this is the final presentation of our project on few-shot learning for biodiversity assessment.
+Good morning, everyone. We are Group 7, and this is the final presentation of our project, few-shot habitat mapping for biodiversity monitoring: adapting SAM 3 with near-infrared light to new aerial and drone images.
 
 Last time, we showed you our baselines on LoveDA. Today, we want to show you four things. First, why we changed our dataset. Second, a controlled comparison of three generations of the Segment Anything Model, used without any training. Third, what happens when we **train** SAM 3 with near-infrared light. And fourth, how that model does on completely new data, with only a few labels.
 

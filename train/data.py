@@ -29,13 +29,36 @@ from train.sam3_rgbi import CLASSES
 # rgb_ngrdi = CONTROL for rgb_ndvi: the same adapter (same init, same learning rate), fed a visible-only index
 # NGRDI = (G - R) / (G + R) instead of NDVI, so it carries no NIR. rgb_ndvi - rgb_ngrdi isolates the NIR information
 # from the adapter's extra capacity. It needs only R, G, B.
-CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 4, "rgb_ngrdi": 3}
-PATCH_CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 3, "rgb_ngrdi": 3}
+# rgbi_nirjit = rgbi with NIR-BRIGHTNESS AUGMENTATION during training only: each training image's NIR band is
+# multiplied by a gain drawn log-uniformly from NIR_GAIN (fixed 30 Nov 2026 before any result: FLAIR's own spread
+# between campaigns, road NIR/R 0.36-1.02 around 0.63). The gain comes from a SEPARATE random stream
+# rng([seed, k, NIR_GAIN_STREAM]), so images, order, rotations/flips and prompts are identical to rgbi of the same seed,
+# and so is the model init: rgbi_nirjit - rgbi isolates the augmentation. Evaluation sees unchanged images.
+CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 4, "rgb_ngrdi": 3, "rgbi_nirjit": 4}
+PATCH_CHANNELS = {"rgb": 3, "rgbi": 4, "rgbi_ndvi": 4, "rgb_ndvi": 3, "rgb_ngrdi": 3, "rgbi_nirjit": 4}
+NIR_GAIN = {"rgbi_nirjit": (0.6, 1.6)}                                               # arm -> (low, high) gain
+NIR_GAIN_STREAM = 7_919
 ADAPTER_INDEX = {"rgb_ndvi": "ndvi", "rgbi_ndvi": "ndvi", "rgb_ngrdi": "ngrdi"}      # arm -> index fed to the adapter
 
 
 def uses_ndvi(channels: str) -> bool:
     return channels.endswith("_ndvi")
+
+
+def scale_nir(x_uint8: np.ndarray, gain: float) -> np.ndarray:
+    """(C, H, W) uint8 -> copy with band 3 (NIR) multiplied by `gain`, rounded and clipped to 0..255."""
+    out = np.array(x_uint8, copy=True)
+    if out.shape[0] > 3:
+        out[3] = np.clip(np.rint(out[3].astype(np.float32) * gain), 0, 255).astype(np.uint8)
+    return out
+
+
+def nir_gain(channels: str, seed: int, k: int):
+    """The NIR gain for training item k of an arm with NIR augmentation, else None."""
+    if channels not in NIR_GAIN:
+        return None
+    lo, hi = NIR_GAIN[channels]
+    return float(np.exp(np.random.default_rng([seed, k, NIR_GAIN_STREAM]).uniform(np.log(lo), np.log(hi))))
 
 
 def adapter_index(channels: str):
@@ -250,6 +273,9 @@ class TrainSchedule(Dataset):
         k = self.start + i
         rng = np.random.default_rng([self.seed, k])
         x, y = load_rgbi(self.root, self.rel[self.order[k]], self.band_order)
+        g = nir_gain(self.channels, self.seed, k)
+        if g is not None:
+            x = scale_nir(x, g)
         x, y = augment(x, y, rng)
         cls = sample_prompts(y, self.n_prompts, rng, self.priority_idx)
         target = np.stack([(y == CLASSES[c]) for c in cls]).astype(np.float32)
@@ -258,12 +284,15 @@ class TrainSchedule(Dataset):
 
 
 class TestSet(Dataset):
-    def __init__(self, root, rel_paths, band_order, channels):
+    def __init__(self, root, rel_paths, band_order, channels, nir_scale=1.0):
         self.root, self.rel, self.band_order, self.channels = root, list(rel_paths), band_order, channels
+        self.nir_scale = float(nir_scale)            # != 1: stress test (test images with a rescaled NIR band)
 
     def __len__(self):
         return len(self.rel)
 
     def __getitem__(self, i):
         x, y = load_rgbi(self.root, self.rel[i], self.band_order)
+        if self.nir_scale != 1.0:
+            x = scale_nir(x, self.nir_scale)
         return to_model_input(x, self.channels), torch.from_numpy(y), i

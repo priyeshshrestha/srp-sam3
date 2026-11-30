@@ -1,5 +1,5 @@
 # How our model works: SAM 3 + NIR, layer by layer
-Group 7 · technical explainer · 23 November 2026 · every size and shape below was measured on the real facebook/sam3 weights (transformers 5.18.0) or read from our code (train/sam3_rgbi.py, train/data.py, scripts/train_sam3.py)
+Group 7 · Few-Shot Habitat Mapping for Biodiversity Monitoring · technical explainer · 23 November 2026 · every size and shape below was measured on the real facebook/sam3 weights (transformers 5.18.0) or read from our code (train/sam3_rgbi.py, train/data.py, scripts/train_sam3.py)
 
 ## At a glance
 

@@ -2,6 +2,7 @@
 
     python tests/test_train.py
 """
+import json
 import os
 import sys
 import tempfile
@@ -10,7 +11,8 @@ import numpy as np
 import torch
 import torch.nn as nn
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, ROOT)
 
 from train.data import make_split, sample_prompts, split_hash
 from train.data import test_subset as subset_of_test  # noqa: E402
@@ -320,6 +322,87 @@ def test_schedule_is_paired_across_channels():
             "RGB and RGBI runs must see the same image, augmentation and prompts"
     resumed = TrainSchedule(tmp, rels, "rgb", "rgbi", seed=3, n_items=10, start_item=6)
     assert torch.equal(resumed[0][0], b[6][0]), "resuming must continue the same schedule"
+    # rgbi_nirjit: identical to rgbi except the NIR band, scaled by a gain in NIR_GAIN; deterministic and resumable
+    from train.data import NIR_GAIN, TestSet, nir_gain, scale_nir
+    j = TrainSchedule(tmp, rels, "rgb", "rgbi_nirjit", seed=3, n_items=10)
+    lo, hi = NIR_GAIN["rgbi_nirjit"]
+    gains = []
+    for i in range(10):
+        xb, cb, tb, vb = b[i]
+        xj, cj, tj, vj = j[i]
+        assert torch.equal(xb[:3], xj[:3]) and torch.equal(cb, cj) and torch.equal(tb, tj) and torch.equal(vb, vj), \
+            "rgbi and rgbi_nirjit must see the same image, augmentation and prompts"
+        g = nir_gain("rgbi_nirjit", 3, i)
+        gains.append(g)
+        assert lo <= g <= hi
+        # same rotation/flip: the scaled NIR equals scale_nir applied to rgbi's (already augmented) NIR band
+        assert torch.equal(xj, torch.from_numpy(scale_nir(xb.numpy(), g))), "NIR gain must be the only difference"
+    assert len(set(round(g, 6) for g in gains)) == 10 and min(gains) < 1 < max(gains), gains
+    assert nir_gain("rgbi", 3, 0) is None and nir_gain("rgbi_nirjit", 3, 4) == gains[4]
+    assert torch.equal(TrainSchedule(tmp, rels, "rgb", "rgbi_nirjit", seed=3, n_items=10, start_item=6)[0][0], j[6][0])
+    # test images are never jittered; the stress test scales NIR only
+    t1, t2 = TestSet(tmp, rels, "rgb", "rgbi_nirjit"), TestSet(tmp, rels, "rgb", "rgbi", nir_scale=1.6)
+    t0 = TestSet(tmp, rels, "rgb", "rgbi")
+    assert torch.equal(t1[0][0], t0[0][0])
+    assert torch.equal(t2[0][0][:3], t0[0][0][:3]) and not torch.equal(t2[0][0][3], t0[0][0][3])
+
+
+def test_scale_nir_clips_and_keeps_rgb():
+    from train.data import scale_nir
+    x = np.array([[[10, 200]], [[20, 20]], [[30, 30]], [[100, 200]]], dtype=np.uint8)     # (4, 1, 2)
+    y = scale_nir(x, 1.6)
+    assert y.dtype == np.uint8 and np.array_equal(y[:3], x[:3]) and list(y[3, 0]) == [160, 255]
+    assert list(scale_nir(x, 0.6)[3, 0]) == [60, 120] and np.array_equal(scale_nir(x[:3], 2.0), x[:3])
+    assert list(x[3, 0]) == [100, 200], "scale_nir must not modify its input"
+
+
+def test_nir_stress_report_pairs_by_image():
+    """Normal evals are cut to the stress subset; the robustness gain is (drop B) - (drop A)."""
+    import subprocess
+    from train.metrics import K
+    tmp = tempfile.mkdtemp()
+    rels_all = [f"D001_2020/aerial/Z1/IMG_{k}.tif" for k in range(30)]
+    sub = rels_all[5:25]
+    rng = np.random.default_rng(0)
+
+    def conf_for(n, good):
+        c = np.zeros((n, K, K), dtype=np.int64)
+        for i in range(n):
+            for k in range(K):
+                c[i, k, k] = good * 100 + rng.integers(0, 5)
+                c[i, k, (k + 1) % K] = (1 - good) * 100 + rng.integers(0, 5)
+        return c
+
+    def write(name, rels, good, scale, seed):
+        d = os.path.join(tmp, name)
+        os.makedirs(d)
+        np.savez(os.path.join(d, "eval.npz"), conf=conf_for(len(rels), good), rels=np.array(rels), split_sha="s",
+                 nir_scale=scale)
+        json.dump({"seed": seed, "nir_scale": scale, "channels": name.split("_s")[0]},
+                  open(os.path.join(d, "eval.json"), "w"))
+        return d
+    dirs = {}
+    for arm, g_norm, g_str in (("rgbi", 0.8, 0.5), ("rgbi_nirjit", 0.8, 0.75)):
+        for s in (0, 1):
+            dirs[(arm, 1.0, s)] = write(f"{arm}_s{s}", rels_all, g_norm, 1.0, s)
+            dirs[(arm, 1.6, s)] = write(f"{arm}_s{s}_x1.6", sub, g_str, 1.6, s)
+    j = lambda arm, sc: ",".join(dirs[(arm, sc, s)] for s in (0, 1))  # noqa: E731
+    out = os.path.join(tmp, "rep")
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "nir_stress_report.py"),
+                        "--arm", f"rgbi={j('rgbi', 1.0)}", "--arm", f"rgbi_nirjit={j('rgbi_nirjit', 1.0)}",
+                        "--stress", f"rgbi@1.6={j('rgbi', 1.6)}", "--stress", f"rgbi_nirjit@1.6={j('rgbi_nirjit', 1.6)}",
+                        "--pair", "rgbi:rgbi_nirjit", "--n_boot", "200", "--out", out], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    res = json.load(open(os.path.join(out, "nir_stress.json")))
+    assert res["n_images"] == 20
+    assert res["arms"]["rgbi"]["x1.6"]["drop"]["delta"] < -0.1 < res["arms"]["rgbi_nirjit"]["x1.6"]["drop"]["delta"]
+    g = res["pairs"]["rgbi_nirjit - rgbi x1.6"]["robustness_gain"]
+    assert g["delta"] > 0.1 and g["significant"], g
+    # a stress eval passed as a normal run is refused
+    r = subprocess.run([sys.executable, os.path.join(ROOT, "scripts", "nir_stress_report.py"),
+                        "--arm", f"rgbi={j('rgbi', 1.6)}", "--stress", f"rgbi@1.6={j('rgbi', 1.6)}", "--out", out],
+                       capture_output=True, text=True)
+    assert r.returncode != 0 and "nir_scale" in (r.stdout + r.stderr)
 
 
 def test_hub_patch_id_and_dates_roundtrip():

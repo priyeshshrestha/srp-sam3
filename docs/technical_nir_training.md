@@ -1,6 +1,6 @@
 # Technical report: training SAM 3 with near-infrared on FLAIR-HUB
 
-Group 7 · SRP 2025/26 · Experiment 3 in technical detail · status of 19 November 2026 (4,000- and 12,000-step runs complete; NDVI-adapter and data-focus extension implemented, first batch running: section 8)
+Group 7 · SRP 2025/26 · Few-Shot Habitat Mapping for Biodiversity Monitoring · Experiment 3 in technical detail · status of 19 November 2026 (4,000- and 12,000-step runs complete; NDVI-adapter and data-focus extension implemented, first batch running: section 8)
 
 This report documents exactly how Experiment 3 was built: the data, how the NIR band was added to SAM 3, what is trained, how training and evaluation work, how we made the RGB vs RGB + NIR comparison fair, and all results so far, and, in section 8, the extension added in November (NDVI adapter arms, priority-class data focus, seasonality check). Code paths refer to the project repository. For the plain-language overview, see the separate project-status document.
 

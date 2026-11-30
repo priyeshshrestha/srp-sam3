@@ -1,5 +1,23 @@
 # PROJECT STATE — full handoff
 
+## 2026-11-30 (late) — NIR robustness arm running; new project title
+
+- **Title (user's choice):** "Few-Shot Habitat Mapping for Biodiversity Monitoring", subtitle "Adapting SAM 3 with
+  Near-Infrared to New Aerial and Drone Imagery". In the deck (title slide + footer), speaker script, PDF footers and the
+  report bylines; all PDFs + deck rebuilt. `docs/group_update.md` (19 Nov status) left as it was.
+- **`rgbi_nirjit`** (see CLAUDE.md rule; plan approved by the user: 3 seeds, gain x0.6-x1.6): code in `train/data.py`
+  (`scale_nir`, `nir_gain`, `NIR_GAIN`), `eval_sam3.py --nir_scale`, `scripts/nir_stress_report.py`, `train_report.py`
+  pair `delta_nirjit_minus_rgbi`, `run_train.sh` arm. Tests: 23 training tests incl. pairing with rgbi.
+- **Cluster:** code copy `~/srp_phase3_ctrl` (files matched HEAD before the update); `OUT=./outputs/nirjit` (split +
+  band order copied from `outputs/long`, identical sha 7a0f939a). Screen `nirjit`: ARMS=rgbi_nirjit SEEDS="0 1 2"
+  STEPS=12000 ZERO_SHOT=0 MAX_GPUS=3 GPUS="0 2 3 4 5 6 7"; started 15:59 on GPUs 0/2/3 (~25 h + ~7 h full-test eval).
+  Screen `nirstress` = `outputs/nirjit/stress_worker.sh` (GPUs 4-7 only, flock, retries): stress evals (5,000 test
+  images, NIR x0.6 / x1.6) of rgbi_s0-2 now, Potsdam zero-shot rgbi_s1/s2, then per finished nirjit seed its stress
+  evals + Potsdam zero-shot. Log `outputs/nirjit/stress_status.log`.
+- **When done:** `train_report.py --runs` long 9 + ctrl 3 + nirjit 3 (new pair rgbi -> rgbi_nirjit, per-domain incl.
+  D085); `nir_stress_report.py --arm rgbi=... --arm rgbi_nirjit=... --stress ...@0.6/1.6 --pair rgbi:rgbi_nirjit`;
+  Potsdam zero-shot nirjit vs rgbi (3 seeds). Then report section + deck.
+
 ## 2026-11-30 (evening) — radiometry check with the final runs; clean-ups; PR
 
 - `scripts/radiometry_check.py` gained `--arm NAME=run,run,run` (seed-averaged per-domain mIoU), `--pair A:B`, a NIR-only

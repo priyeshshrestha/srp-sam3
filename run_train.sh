@@ -38,7 +38,8 @@
 #
 # Configuration (environment variables, all optional):
 #   FLAIR_DATA_DIR   dataset root (FLAIR #1 or FLAIR-HUB, 4+ bands)          [./data]
-#   ARMS             which models to train: rgb | rgbi | rgb_ndvi | rgbi_ndvi | rgb_ngrdi   [rgb rgbi]
+#   ARMS             which models to train: rgb | rgbi | rgb_ndvi | rgbi_ndvi | rgb_ngrdi | rgbi_nirjit   [rgb rgbi]
+#                      rgbi_nirjit = rgbi + random NIR brightness (x0.6-x1.6) in TRAINING only; paired with rgbi
 #                      rgb_ndvi  = VegSAM-style: the ViT sees RGB only; NIR enters ONLY through an NDVI
 #                                  adapter added after every ViT block
 #                      rgbi_ndvi = raw NIR as a 4th channel AND the NDVI adapter
@@ -345,7 +346,7 @@ EOF
 say "8. Training + evaluation (queued onto whichever GPU has room; logs in $T/logs/)"
 JOBS=()
 for s in $SEEDS; do for ch in $ARMS; do
-    case "$ch" in rgb|rgbi|rgb_ndvi|rgbi_ndvi|rgb_ngrdi) ;; *) die "unknown arm '$ch' in ARMS (use: rgb rgbi rgb_ndvi rgbi_ndvi rgb_ngrdi)";; esac
+    case "$ch" in rgb|rgbi|rgb_ndvi|rgbi_ndvi|rgb_ngrdi|rgbi_nirjit) ;; *) die "unknown arm '$ch' in ARMS (use: rgb rgbi rgb_ndvi rgbi_ndvi rgb_ngrdi rgbi_nirjit)";; esac
     JOBS+=("${ch}_s${s}")
 done; done
 [ "$ZERO_SHOT" = "1" ] && JOBS+=("zeroshot_rgb")

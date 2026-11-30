@@ -22,7 +22,8 @@ import torch  # noqa: E402
 import torch.nn.functional as F  # noqa: E402
 from torch.utils.data import DataLoader  # noqa: E402
 
-from train.data import CHANNELS, PATCH_CHANNELS, TrainSchedule, adapter_index, load_focus, load_split  # noqa: E402
+from train.data import (CHANNELS, NIR_GAIN, PATCH_CHANNELS, TrainSchedule, adapter_index, load_focus,  # noqa: E402
+                        load_split)
 from train.sam3_rgbi import CLASSES  # noqa: E402
 from train.sam3_rgbi import PATCH_EMBED, build, load_trainable, normalise, trainable_state  # noqa: E402
 
@@ -96,6 +97,8 @@ def main():
     cfg["focus_sha"] = focus["sha"] if focus else ""
     cfg["focus_priority"] = focus["priority"] if focus else []
     cfg["focus_floor"] = focus["floor"] if focus else None
+    if a.channels in NIR_GAIN:
+        cfg["nir_gain"] = list(NIR_GAIN[a.channels])          # training-only NIR brightness augmentation (range)
     os.makedirs(a.out, exist_ok=True)
     cfg_path, last_path, final_path = (os.path.join(a.out, f) for f in ("config.json", "last.pt", "final.pt"))
 

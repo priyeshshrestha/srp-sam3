@@ -56,15 +56,20 @@ def main():
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--save_every", type=int, default=200)
     ap.add_argument("--device", default="auto")
+    ap.add_argument("--nir_scale", type=float, default=1.0,
+                    help="stress test: multiply the test images' NIR band by this (needs --out outside the run)")
     a = ap.parse_args()
     if bool(a.run) == bool(a.zero_shot):
         sys.exit("ERROR: give exactly one of --run or --zero_shot")
     out = a.out or a.run
+    if a.nir_scale != 1.0 and (not a.out or (a.run and os.path.abspath(a.out) == os.path.abspath(a.run))):
+        sys.exit("ERROR: --nir_scale != 1 needs its own --out (never overwrite the run's normal evaluation)")
     os.makedirs(out, exist_ok=True)
 
     split = load_split(a.split)
     rels = test_subset(split, a.limit)
-    meta = {"split_sha": split["sha"], "n_test": len(rels), "limit": a.limit or None, "zero_shot": a.zero_shot}
+    meta = {"split_sha": split["sha"], "n_test": len(rels), "limit": a.limit or None, "zero_shot": a.zero_shot,
+            "nir_scale": a.nir_scale}
     if a.run:
         with open(os.path.join(a.run, "config.json")) as fh:
             cfg = json.load(fh)
@@ -78,7 +83,8 @@ def main():
     final_npz, partial = os.path.join(out, "eval.npz"), os.path.join(out, "eval_partial.npz")
     if os.path.exists(final_npz):
         old = np.load(final_npz, allow_pickle=False)
-        if str(old["split_sha"]) == split["sha"] and int(old["conf"].shape[0]) == len(rels):
+        if (str(old["split_sha"]) == split["sha"] and int(old["conf"].shape[0]) == len(rels)
+                and (float(old["nir_scale"]) if "nir_scale" in old else 1.0) == a.nir_scale):
             print(f"  {out}: evaluation already finished")
             return
         sys.exit(f"ERROR: {final_npz} is from a different split or test subset; delete it to re-evaluate")
@@ -87,21 +93,22 @@ def main():
     done = np.zeros(len(rels), dtype=bool)
     if os.path.exists(partial):
         p = np.load(partial, allow_pickle=False)
-        if str(p["split_sha"]) == split["sha"] and p["conf"].shape == conf.shape:
+        if (str(p["split_sha"]) == split["sha"] and p["conf"].shape == conf.shape
+                and (float(p["nir_scale"]) if "nir_scale" in p else 1.0) == a.nir_scale):
             conf, done = p["conf"], p["done"]
             print(f"  resuming evaluation: {int(done.sum())}/{len(rels)} images already done")
 
     dev = pick_device(a.device)
     net = load_net(a.run, a.model, a.channels, a.lora_rank, a.zero_shot, dev)
     todo = [i for i in range(len(rels)) if not done[i]]
-    ds = TestSet(a.root, rels, a.band_order, meta["channels"])
+    ds = TestSet(a.root, rels, a.band_order, meta["channels"], nir_scale=a.nir_scale)
     dl = DataLoader(torch.utils.data.Subset(ds, todo), batch_size=1, num_workers=a.workers)
     amp = dev == "cuda"
     t0, n = time.time(), 0
 
     def save(path):
         tmp = path + ".tmp.npz"
-        np.savez(tmp, conf=conf, done=done, split_sha=split["sha"], rels=np.array(rels))
+        np.savez(tmp, conf=conf, done=done, split_sha=split["sha"], rels=np.array(rels), nir_scale=a.nir_scale)
         os.replace(tmp, path)
 
     try:

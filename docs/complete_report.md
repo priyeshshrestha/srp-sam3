@@ -1,5 +1,5 @@
 # Complete report: SAM 3 with near-infrared for land-cover and biodiversity mapping
-Group 7 · SRP 2025/26 · state of 30 November 2026 · this document collects everything: the goals, every decision we took (including what we chose not to do, and why), all results and the plan for the EU drone data · every number comes from our own runs or measurements; nothing is estimated unless it says so
+Group 7 · SRP 2025/26 · Few-Shot Habitat Mapping for Biodiversity Monitoring: Adapting SAM 3 with Near-Infrared to New Aerial and Drone Imagery · state of 30 November 2026 · this document collects everything: the goals, every decision we took (including what we chose not to do, and why), all results and the plan for the EU drone data · every number comes from our own runs or measurements; nothing is estimated unless it says so
 
 ## At a glance
 
@@ -650,7 +650,7 @@ Rescaling changes nothing that matters, and the NIR model stays about 0.02 behin
 
 - **Find out the final EU test dataset** (name or link). It decides whether the pilot runs on mDRONES4rivers or on ICAERUS data.
 - **Drone pilot (section 14):** convert, run zero-shot, label 15–20 tiles, then few-shot fine-tuning with k = 1, 3, 5. The Potsdam test (section 15) suggests labelling at least 5 pieces of 100 m × 100 m and comparing RGB with RGB + NIR at each k; the Potsdam scripts (`scripts/potsdam_fewshot.py`) can be reused for this.
-- **NIR robustness:** random NIR brightness changes during training, so the model copes with a new NIR scale. Simply rescaling the bands to FLAIR's statistics did not help on Potsdam (section 15), where the problem was the season, not the scale.
+- **NIR robustness (running since 30 Nov):** the RGB + NIR model trained with a random NIR brightness factor (×0.6 to ×1.6) per training image, 3 seeds, otherwise identical to the RGB + NIR runs. Fixed in advance: does it cost anything on the FLAIR test set, does it help on Potsdam, and does it lose less when the test images' NIR is scaled by ×0.6 or ×1.6? Expectations are modest: on Potsdam the problem was the season, not the scale (section 15), and moderate NIR differences did not cost anything across FLAIR's regions (section 7).
 - **Optional:** the 4th arm `rgbi_ndvi` (NIR channel *and* NDVI adapter) would complete the 2 × 2 design. Given that the adapter adds little on top of NIR as a channel, it is low priority.
 
 ## Glossary

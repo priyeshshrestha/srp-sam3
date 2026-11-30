@@ -171,7 +171,7 @@ def build(src, out, label="project status"):
 
     def footer(c, d):
         c.saveState(); c.setFont("HN", 8); c.setFillColor(GREY)
-        c.drawString(2.1 * cm, 1.2 * cm, f"Group 7 · Few-Shot Learning for Biodiversity Assessment · {label}")
+        c.drawString(2.1 * cm, 1.2 * cm, f"Group 7 · Few-Shot Habitat Mapping for Biodiversity Monitoring · {label}")
         c.drawRightString(A4[0] - 2.1 * cm, 1.2 * cm, str(d.page)); c.restoreState()
 
     SimpleDocTemplate(out, pagesize=A4, leftMargin=2.1 * cm, rightMargin=2.1 * cm, topMargin=1.9 * cm,

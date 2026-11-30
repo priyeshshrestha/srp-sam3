@@ -45,7 +45,7 @@ from evaluation.report_lib import load_pred, load_run, select_figure_episodes  #
 # #b0b0b0 rule at 0.95 in, #f2f2f2 boxes with #555555 outline, #2a4d38 accent, #e5e5e5 tables)
 INK, GREY, RULE, BOX, BOXLINE, ACCENT, TABLE = "1A1A1A", "666666", "B0B0B0", "F2F2F2", "555555", "2A4D38", "E5E5E5"
 FONT = "Helvetica Neue"
-FOOTER = "Group 7 · Few-Shot Learning for Biodiversity Assessment"
+FOOTER = "Group 7 · Few-Shot Habitat Mapping for Biodiversity Monitoring"
 LOGO = os.path.join(HERE, "assets", "uni_hildesheim_logo.png")
 W_IN, H_IN = 10.0, 5.625
 
@@ -786,10 +786,9 @@ def build(res: Results, figdir: str, out: str, tr: "TrainResults" = None, pots: 
     # ---------------------------------------------------------------- 1 title
     s = D.slide(notes="Final-phase presentation. Previous phase: LoveDA baselines and SAM2. This phase: FLAIR, "
                       "a controlled SAM 1/2/3 few-shot comparison, and NIR-based ecological read-out.")
-    text(s, 0.5, 1.7, 7.4, 1.15, ["Few-Shot Learning for Biodiversity", "Assessment"], size=32, bold=True,
+    text(s, 0.5, 1.7, 7.4, 1.15, ["Few-Shot Habitat Mapping for", "Biodiversity Monitoring"], size=32, bold=True,
          spacing=0, line=1.05)
-    text(s, 0.5, 2.88, 8.4, 0.5, "Segment Anything 1, 2 and 3 for few-shot habitat segmentation on FLAIR, "
-         "and what near-infrared adds on top", size=14, colour=GREY, spacing=0)
+    text(s, 0.5, 2.88, 8.4, 0.5, "Adapting SAM 3 with Near-Infrared to New Aerial and Drone Imagery", size=14, colour=GREY, spacing=0)
     picture(s, LOGO, 7.87, 0.09, w=1.81)
     text(s, 0.66, 3.5, 6, 0.25, "Group 7  SRP 2025/26 · Final presentation", size=12, spacing=0)
     text(s, 0.66, 3.88, 7.5, 0.72, ["**Team Members**"] + team_lines(), size=12, spacing=1)

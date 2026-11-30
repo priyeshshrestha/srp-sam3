@@ -48,7 +48,7 @@ for b in blocks[1:]:
 
 def footer(c, d):
     c.saveState(); c.setFont("HN", 8.5); c.setFillColor(GREY)
-    c.drawString(2 * cm, 1.2 * cm, "Group 7 · Few-Shot Learning for Biodiversity Assessment · speaker script")
+    c.drawString(2 * cm, 1.2 * cm, "Group 7 · Few-Shot Habitat Mapping for Biodiversity Monitoring · speaker script")
     c.drawRightString(A4[0] - 2 * cm, 1.2 * cm, str(d.page)); c.restoreState()
 
 SimpleDocTemplate(out, pagesize=A4, leftMargin=2.2 * cm, rightMargin=2.2 * cm, topMargin=2 * cm,

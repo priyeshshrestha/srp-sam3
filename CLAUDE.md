@@ -77,6 +77,13 @@ data-free and GPU-free** — a test needing a download is a test nobody runs. `r
   yes/no). Only the NDVI adapter is taken from VegSAM (not its resizing modulator, tree token or decoder). **`rgb_ngrdi` = control** for `rgb_ndvi`: the SAME adapter (same init via seed+1, same x5 lr) fed NGRDI = (G-R)/(G+R), a visible-only index (no NIR); `rgb_ndvi - rgb_ngrdi` = what the NIR information adds beyond the adapter's capacity (verified on the real weights: no-op at step 0, identical LoRA/adapter init, NDVI path unchanged, max diff 0.0). Checkpoint keys stay `ndvi_adapter.*` for every index. **`PRIORITY` focuses only the TRAINING data** (patch weights from `scripts/make_focus.py`; the test
   set stays the complete official one); the focus sha is part of each run's settings, so focused and unfocused runs
   are never mixed. Report both mIoU(12 classes) and mIoU(priority classes).
+- **`rgbi_nirjit` = NIR robustness arm** (decided 30 Nov 2026, before any result): `rgbi` + NIR band x gain, gain
+  log-uniform in [0.6, 1.6] per TRAINING item from a separate stream `rng([seed, k, 7919])`; images, order, flips,
+  prompts and init are identical to `rgbi` of the same seed (tested), test images are never jittered. Fixed evaluation:
+  (a) FLAIR full test, paired `rgbi_nirjit - rgbi` (does it cost? D085?), (b) Potsdam zero-shot, (c) stress test
+  `eval_sam3.py --nir_scale 0.6|1.6 --limit 5000 --out <own dir>` for rgbi and rgbi_nirjit, `scripts/nir_stress_report.py`
+  (robustness gain = drop(nirjit) - drop(rgbi), CI over images). 3 seeds, 12k steps. Stress evals never go into a run
+  dir (`train_report.py` refuses `nir_scale != 1`).
 - **The cluster GPUs are shared with other students.** Never assume a free GPU; `scripts/gpu_queue.py` starts
   runs only where free memory fits, and every run must stay resumable (exit 3 = out of memory = re-queue).
 - **`mock` / `tiny` are not models.** It exists to test the pipeline; runs are tagged `is_measurement: false` and
